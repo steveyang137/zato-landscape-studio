@@ -69,11 +69,11 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .file-size{flex:none;color:var(--quiet);font-size:14px;white-space:nowrap}
 .preset-row{display:flex;align-items:baseline;gap:16px}
 .tone-row{margin-top:8px}
-.palette-row{margin-top:6px;display:flex;align-items:center;gap:16px}
-.palette-row[hidden]{display:none}
-.palette-strip{display:flex;align-items:center;gap:4px;min-height:18px}
-.palette-chip{width:24px;height:13px;border:1px solid #aaa;display:inline-block}
-.palette-strip:empty::before{content:attr(data-empty);color:var(--quiet);font-size:13px}
+.match-row{margin-top:6px;display:flex;align-items:center;gap:16px}
+.matched-tone{display:inline-flex;align-items:center;gap:8px;font-size:16px}
+.matched-tone[data-profile]:not([data-profile=""])::before{content:"";width:18px;height:12px;border:1px solid #aaa;background:var(--ink)}
+.people-row{margin:7px 0 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;font-size:14px;color:var(--quiet)}
+.people-row .people-label{color:#ddd}
 .row-label,.setting-label{font-weight:normal;font-size:clamp(15px,1.18vw,18px);margin:0;white-space:nowrap}
 .preset-list{display:flex;align-items:center;gap:3px 13px;flex-wrap:wrap}
 .preset-list button{display:inline-flex;align-items:center;position:relative;padding:1px 1px 1px 9px;font-size:clamp(15px,1.3vw,20px);line-height:1.4;text-align:left;white-space:nowrap;color:#969696}
@@ -127,6 +127,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
 <script type="text/plain" id="font-notices">/*__FONT_NOTICES__*/</script>
+<script type="text/plain" id="people-notices">/*__PEOPLE_NOTICES__*/</script>
 </head>
 <body>
 <main class="shell" aria-label="风景显影室">
@@ -144,7 +145,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     <h1 class="namebox" id="screen-name"><span>[<span class="wordmark">Z.A.T.O.</span> 风景显影室]</span></h1>
     <div class="file-bar"><span class="file-name" id="file-name">风景样片</span><span class="file-size" id="file-size"></span></div>
     <div class="preset-row"><h2 class="row-label">风格预设</h2><div class="preset-list" id="presets" role="group" aria-label="风格预设"></div></div>
-    <div class="palette-row" id="palette-row" hidden><h2 class="row-label">匹配色板</h2><div id="auto-palette" class="palette-strip" role="img" data-empty="…" aria-label="正在分析画面主色"></div></div>
+    <div class="match-row" id="match-row" hidden><h2 class="row-label">本图色调</h2><output class="matched-tone" id="matched-tone" aria-live="polite"></output></div>
     <div class="preset-row tone-row">
       <h2 class="row-label" id="tone-label">色彩断层</h2>
       <div class="preset-list" id="tone-steps" role="group" aria-labelledby="tone-label">
@@ -157,8 +158,9 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     <div class="parameters">
       <div class="setting"><label class="setting-label" for="strength">风格强度</label><input type="range" id="strength" min="0" max="100" value="100"><output id="strength-value" class="value" for="strength"></output></div>
       <div class="setting"><label class="setting-label" for="texture">纹理强度</label><input type="range" id="texture" min="0" max="100" value="75"><output id="texture-value" class="value" for="texture"></output></div>
-      <div class="setting"><label class="setting-label" for="shadow-merge">暗部归并</label><input type="range" id="shadow-merge" min="0" max="100" value="0" title="把背光区域内细碎的明暗合成大块深色"><output id="shadow-merge-value" class="value" for="shadow-merge"></output></div>
+      <div class="setting"><label class="setting-label" for="shadow-merge">暗部归并</label><input type="range" id="shadow-merge" min="0" max="100" value="0" title="合并场景暗部，并将识别到的人物逐渐压成黑色剪影"><output id="shadow-merge-value" class="value" for="shadow-merge"></output></div>
     </div>
+    <div class="people-row" id="people-row" hidden><span class="people-label">人物剪影</span><span id="people-state" role="status"></span><button id="people-retry" hidden>重新识别</button><div id="mask-tools"></div></div>
     <div class="preset-row frame-row">
       <h2 class="row-label" id="frame-label">画幅</h2>
       <div class="preset-list" role="group" aria-labelledby="frame-label">
@@ -190,6 +192,13 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
 <script id="engine-code">
 /*__ENGINE__*/
 </script>
+<script type="text/plain" id="people-code">/*__PEOPLE__*/</script>
+<script>
+/*__PEOPLE_LOADER__*/
+</script>
+<script>
+/*__MASK_EDITOR__*/
+</script>
 <script>
 /*__DEMO__*/
 </script>
@@ -197,7 +206,9 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
-  const profiles = {...window.ZatoProfiles, auto: {label:"自动配色"}};
+  const profiles = {...window.ZatoProfiles, auto: {label:"自动匹配色调"}};
+  // One representative ink from each calibrated background palette for the UI.
+  const toneSwatches = {frost:"#98adbd", lilac:"#b3afd1", amber:"#baa62c", night:"#0d416f", sunset:"#b53e3b", green:"#4cb685"};
   const stage = $("stage"), photo = $("photo"), resultCanvas = $("result-canvas"), exportButton = $("export");
   let sourceCanvas = $("input-canvas");
   const cropOverlay = $("crop-overlay"), cropBox = $("crop-box");
@@ -210,14 +221,58 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
   let profileId = Object.keys(profiles)[0], imageName = "", imageEpoch = 0, revision = 0;
   let worker = null, fallbackPixels = null, busy = false, ready = false, timer = 0;
   let loadToken = 0, loading = false, exporting = false, split = 34;
+  let peopleFrame = {}, workerMask, maskEditor;
+  maskEditor = ZatoMaskEditor.create({
+    photo, container:$("mask-tools"),
+    onChange() { schedule(); },
+    onEditingChange() { updateExport(); }
+  });
+
+  function updatePeopleControls() {
+    const visible = !!frame && Number(shadowMerge.value)>0 && Number(strength.value)>0;
+    $("people-row").hidden = !visible;
+    const status = peopleFrame.status;
+    maskEditor?.setAvailable(visible && !loading && !selection && (status==="done" || status==="error"));
+    if (!visible) return;
+    const state = $("people-state");
+    const text = maskEditor?.hasEdits ? "含手动修整" : status==="error" ? "自动识别未完成，可手动修整" :
+      status!=="done" ? "正在本机识别…" :
+      peopleFrame.found ? "已识别人物" : "未识别到人物，可手动补画";
+    if (state.textContent!==text) state.textContent=text;
+    $("people-retry").hidden = status!=="error";
+  }
+  async function ensurePeopleMask() {
+    const state = peopleFrame;
+    if (state.promise) return state.promise;
+    state.promise = (async () => {
+      try {
+        const mask = await ZatoPeopleLoader.segment(sourceCanvas);
+        if (state!==peopleFrame) return;
+        state.found = mask.data.some(value=>value!==0);
+        maskEditor.setBase(state.found ? mask : null);
+        state.status = "done";
+      } catch (error) {
+        if (state!==peopleFrame) return;
+        state.status = "error";
+        console.warn("人物剪影识别失败",error);
+      }
+      updatePeopleControls();
+    })();
+    return state.promise;
+  }
+  $("people-retry").addEventListener("click",()=>{
+    peopleFrame.promise=null; peopleFrame.status=null; schedule();
+  });
 
   function notice(message, kind = "ready") {
     $("message").textContent = message;
     $("message").parentElement.dataset.kind = kind;
   }
   function updateExport() {
-    exportButton.disabled = !ready || loading || exporting || !!selection;
-    const canEdit = !!frame && !loading;
+    updatePeopleControls();
+    const editingMask=!!maskEditor?.editing;
+    exportButton.disabled = !ready || loading || exporting || !!selection || editingMask;
+    const canEdit = !!frame && !loading && !editingMask;
     $("rotate-left").disabled = $("rotate-right").disabled = !canEdit || !!selection;
     $("crop-toggle").disabled = !canEdit;
     $("geometry-reset").disabled = !canEdit || !!selection || (frame.turn === 0 &&
@@ -248,13 +303,13 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     if (rect.width) updateSplit((event.clientX-rect.left)*100/rect.width);
   }
   photo.addEventListener("pointerdown",event=>{
-    if (selection || photo.dataset.mode!=="compare" || event.button!==0) return;
+    if (selection || maskEditor.editing || photo.dataset.mode!=="compare" || event.button!==0) return;
     dragPointer = event.pointerId; photo.setPointerCapture(dragPointer); moveDivider(event);
   });
   photo.addEventListener("pointermove",event=>{ if (event.pointerId===dragPointer) moveDivider(event); });
   photo.addEventListener("lostpointercapture",()=>{ dragPointer=null; });
   photo.addEventListener("keydown",event=>{
-    if (selection || photo.dataset.mode!=="compare") return;
+    if (selection || maskEditor.editing || photo.dataset.mode!=="compare") return;
     const step = event.shiftKey ? 10 : 1;
     const positions = {ArrowLeft:split-step, ArrowRight:split+step, Home:0, End:100};
     if (event.key in positions) { event.preventDefault(); updateSplit(positions[event.key]); }
@@ -274,7 +329,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     Object.entries(profiles).forEach(([id,profile])=>{
       const button = document.createElement("button"), name = document.createElement("span");
       button.className="preset"; button.dataset.profile=id; name.className="preset-name"; name.textContent=profile.label;
-      if (id==="auto") button.title="分析当前画面的主色，生成专属的有限色板";
+      if (id==="auto") button.title="按当前画面的色相和明暗，从六种游戏背景色调中选用一种";
       button.setAttribute("aria-pressed",String(id===profileId)); button.appendChild(name);
       button.addEventListener("click",()=>{
         if (profileId===id) return;
@@ -283,18 +338,12 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       $("presets").appendChild(button);
     });
   }
-  let paletteEpoch = -1, paletteSteps = -1;
-  function showAutoPalette(colors) {
-    const strip = $("auto-palette");
-    const codes = (colors || []).map(rgb=>"#"+rgb.map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase());
-    const chips = codes.map(code=>{
-      const chip = document.createElement("span");
-      chip.className="palette-chip"; chip.style.backgroundColor=code; chip.title=code;
-      return chip;
-    });
-    strip.replaceChildren(...chips);
-    strip.dataset.empty=colors ? "画面全透明" : "…";
-    strip.setAttribute("aria-label",codes.length ? codes.join("、") : colors ? "画面全透明" : "正在分析画面主色");
+  let matchedEpoch = -1, matchedId;
+  function showTone(id) {
+    const output = $("matched-tone");
+    output.dataset.profile = id || "";
+    output.style.setProperty("--ink", toneSwatches[id] || "transparent");
+    output.textContent = id ? profiles[id].label : id === null ? "画面全透明" : "正在匹配…";
   }
   function showValues() {
     for (const input of sliders) {
@@ -331,17 +380,18 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     };
   }
   function schedule(delay=0) {
-    $("palette-row").hidden = profileId!=="auto";
-    if (profileId==="auto" && (paletteEpoch!==imageEpoch || paletteSteps!==toneSteps)) {
-      showAutoPalette(null);
-      paletteEpoch=imageEpoch; paletteSteps=toneSteps;
+    $("match-row").hidden = profileId!=="auto";
+    if (profileId==="auto" && matchedEpoch!==imageEpoch) {
+      matchedEpoch=imageEpoch;
+      matchedId=undefined;
+      showTone(matchedId);
     }
     if (!imageName) return;
     revision++; ready=false; updateExport(); clearTimeout(timer);
     notice("正在显影…","busy");
     timer=setTimeout(processLatest,delay);
   }
-  function finishRender(job,out,error,palette) {
+  function finishRender(job,out,error,toneId) {
     busy=false;
     if (job!==revision) {clearTimeout(timer);timer=setTimeout(processLatest,0);return;}
     if (error) {ready=false;updateExport();notice("显影失败："+error,"error");return;}
@@ -349,39 +399,53 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       const context=resultCanvas.getContext("2d");
       if (out) context.putImageData(out,0,0);
       else {context.clearRect(0,0,resultCanvas.width,resultCanvas.height);context.drawImage(sourceCanvas,0,0);}
-      if (palette) showAutoPalette(palette);
+      if (profileId==="auto" && toneId!==matchedId) {
+        matchedId=toneId; showTone(toneId);
+      }
       ready=true; photo.dataset.ready="true";
       if (!loading) notice("显影完成 · 可拖入另一张照片");
     } catch (e) {ready=false;notice("画布写入失败："+e.message,"error");}
     updateExport();
   }
-  function processLatest() {
+  async function processLatest() {
     if (busy || !imageName || ready) return;
-    busy=true;
     const job=revision, currentEpoch=imageEpoch, settings=parameters(), id=profileId;
+    let mask=null;
+    if (settings.strength && settings.shadowMerge) {
+      await ensurePeopleMask();
+      if (currentEpoch!==imageEpoch || job!==revision || busy || ready) return;
+      mask=maskEditor.getMask();
+    }
+    busy=true;
     if (settings.strength===0 && id!=="auto") {finishRender(job,null);return;}
-    if (worker) {worker.postMessage({kind:"render",job,profileId:id,settings});return;}
+    if (worker) {
+      if (workerMask!==mask) {worker.postMessage({kind:"mask",mask}); workerMask=mask;}
+      worker.postMessage({kind:"render",job,profileId:id,settings});return;
+    }
     setTimeout(()=>{
       if (currentEpoch!==imageEpoch) return;
       try {
         if (!fallbackPixels) fallbackPixels=sourceCanvas.getContext("2d").getImageData(0,0,sourceCanvas.width,sourceCanvas.height);
-        const palette = id==="auto" ? window.ZatoEngine.analyzePalette(fallbackPixels,settings.toneSteps) : null;
-        const out = settings.strength===0 ? null : window.ZatoEngine.render(fallbackPixels,id,settings);
-        finishRender(job,out,null,palette);
+        settings.personMask=mask;
+        const toneId = id==="auto" ? window.ZatoEngine.matchTone(fallbackPixels) : id;
+        const out = settings.strength===0 || !toneId ? null : window.ZatoEngine.render(fallbackPixels,toneId,settings);
+        finishRender(job,out,null,toneId);
       } catch(e) {finishRender(job,null,e.message);}
     },0);
   }
   function buildWorker() {
     const run = function() {
-      let input=null;
+      let input=null, personMask=null;
       self.onmessage = ({data:m})=>{
         try {
           if (m.kind==="source") {input=new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height);return;}
-          const palette=m.profileId==="auto" ? self.ZatoEngine.analyzePalette(input,m.settings.toneSteps) : null;
-          if (m.settings.strength===0) {self.postMessage({job:m.job,palette});return;}
-          const out=self.ZatoEngine.render(input,m.profileId,m.settings);
+          if (m.kind==="mask") {personMask=m.mask;return;}
+          m.settings.personMask=personMask;
+          const toneId=m.profileId==="auto" ? self.ZatoEngine.matchTone(input) : m.profileId;
+          if (m.settings.strength===0 || !toneId) {self.postMessage({job:m.job,toneId});return;}
+          const out=self.ZatoEngine.render(input,toneId,m.settings);
           const pixels=out.data.buffer===input.data.buffer ? out.data.slice().buffer : out.data.buffer;
-          self.postMessage({job:m.job,width:out.width,height:out.height,pixels,palette},[pixels]);
+          self.postMessage({job:m.job,width:out.width,height:out.height,pixels,toneId},[pixels]);
         } catch(e) {self.postMessage({job:m.job,error:e.message||String(e)});}
       };
     };
@@ -391,14 +455,14 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
   }
   function prepareRenderer(pixels) {
     if (worker) worker.terminate();
-    worker=null; fallbackPixels=null; busy=false;
+    worker=null; workerMask=null; fallbackPixels=null; busy=false;
     const epoch=imageEpoch;
     try {
       worker=buildWorker();
       worker.onmessage=({data:m})=>{
         if (epoch!==imageEpoch) return;
         if (m.job==null) {fallback();return;}
-        try {finishRender(m.job,m.pixels ? new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height) : null,m.error,m.palette);}
+        try {finishRender(m.job,m.pixels ? new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height) : null,m.error,m.toneId);}
         catch(e) {finishRender(m.job,null,e.message);}
       };
       function fallback() {
@@ -428,7 +492,10 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     ctx.drawImage(img, 0, 0);
     const pixels = ctx.getImageData(0, 0, next.w, next.h);
     clearTimeout(timer); imageEpoch++;
+    ZatoPeopleLoader.cancel();
+    peopleFrame={};
     originalImage = img; frame = next; imageName = name;
+    maskEditor.setFrame(img,next);
     closeCrop(false);
     canvas.id = "input-canvas"; sourceCanvas.replaceWith(canvas);
     sourceCanvas.width = sourceCanvas.height = 1; sourceCanvas = canvas;
@@ -603,7 +670,8 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
   });
   exportButton.addEventListener("click",async()=>{
     if (!ready || loading || exporting) return;
-    const job=revision, epoch=imageEpoch, base=imageName.replace(/\.[^./\\]+$/,"") || "照片", label=profiles[profileId].label;
+    const job=revision, epoch=imageEpoch, base=imageName.replace(/\.[^./\\]+$/,"") || "照片";
+    const label=profiles[profileId==="auto" && matchedId ? matchedId : profileId].label;
     const stepSuffix = toneSteps ? "-" + toneSteps + "阶" : "";
     const shadowSuffix = Number(shadowMerge.value) ? "-暗部归并" + shadowMerge.value : "";
     exporting=true;updateExport();notice("正在编码 PNG…","busy");
