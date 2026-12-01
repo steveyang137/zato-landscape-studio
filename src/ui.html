@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Z.A.T.O. 风景显影室</title>
+<style>
+:root {
+  color-scheme:dark;
+  --screen:#000; --dialogue:#000; --text:#fff; --idle:#aaa; --quiet:#9a9a9a; --hover:#dec17e;
+  --font:"Courier New","SimSun","STSong","Songti SC","Noto Serif CJK SC",serif;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--screen);color:var(--text);font:18px/1.45 var(--font)}
+button,input,output{font:inherit}
+button{border:0;border-radius:0;padding:0;background:transparent;color:var(--idle);cursor:pointer}
+button:hover:enabled{color:var(--hover)}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:1px dashed var(--hover);outline-offset:4px}
+button:disabled{opacity:.48;cursor:wait}
+[hidden]{display:none!important}
+.shell{position:relative;width:min(76.6vw,143vh,1280px);margin:0 auto;padding:clamp(30px,12vh,135px) 0 24px}
+.stage{position:relative;width:100%;aspect-ratio:980/406;display:grid;place-items:center;background:#000;outline:1px solid #fff}
+.stage:after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 2px #000;pointer-events:none}
+.photo{--split:34%;position:relative;isolation:isolate;visibility:hidden;background:repeating-conic-gradient(#151515 0 25%,#222 0 50%) 50% / 12px 12px}
+.photo[data-ready=true]{visibility:visible}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.photo[data-mode=compare] #input-canvas{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.photo[data-mode=result] #input-canvas,.photo[data-mode=original] #result-canvas{display:none}
+.photo[data-mode=compare]{cursor:ew-resize;touch-action:pan-y}
+.tags,.divider{display:none}
+.photo[data-mode=compare] .tags,.photo[data-mode=compare] .divider{display:block}
+.tags{position:absolute;inset:0;pointer-events:none}
+.tag{position:absolute;top:8px;padding:0 6px;color:white;background:#080808e8;border:1px solid #cacaca;font-size:12px;line-height:1.5}
+.tag:first-child{left:8px}.tag:last-child{right:8px}
+.divider{position:absolute;left:var(--split);top:0;bottom:0;width:1px;transform:translateX(-50%);background:white;box-shadow:0 0 0 1px #1119;pointer-events:none}
+.knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);height:25px;width:12px;background:#171717;border:1px solid #ddd;box-shadow:inset 2px 0 #858585,inset -2px 0 #858585}
+.drop-mask{display:none;position:absolute;z-index:4;inset:0;place-items:center;border:1px solid white;background:#000e;color:white;pointer-events:none}
+.stage.dragging .drop-mask{display:grid}
+.dialogue{position:relative;margin:clamp(20px,3vh,34px) 0 0;background:var(--dialogue);border:1px solid #fff;box-shadow:0 0 0 2px #000;padding:30px clamp(16px,3.1vw,47px) 12px}
+.namebox{position:absolute;left:5%;top:0;transform:translateY(-68%);margin:0;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:12px;border:1px solid white;box-shadow:0 0 0 2px #000;background:black;padding:3px 17px;color:white;font-weight:normal;font-size:clamp(17px,1.45vw,22px);line-height:1.25;white-space:nowrap}
+.wordmark{font-family:"Courier New",monospace;font-size:1.14em;letter-spacing:-.065em;font-weight:bold}
+.file-bar{display:flex;justify-content:space-between;align-items:baseline;gap:12px;line-height:1.45;margin-bottom:12px}
+.file-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(17px,1.55vw,23px)}
+.file-size,.value,.notice,.quick-menu{font-variant-numeric:tabular-nums}
+.file-size{flex:none;color:var(--quiet);font-size:14px;white-space:nowrap}
+.preset-row{display:flex;align-items:baseline;gap:16px}
+.row-label,.setting-label{font-weight:normal;font-size:clamp(15px,1.18vw,18px);margin:0;white-space:nowrap}
+.preset-list{display:flex;align-items:center;gap:3px 13px;flex-wrap:wrap}
+.preset{display:inline-flex;align-items:center;position:relative;padding:1px 1px 1px 9px;font-size:clamp(15px,1.3vw,20px);line-height:1.4;text-align:left;white-space:nowrap;color:#969696}
+.preset[aria-pressed=true]{color:white}
+.preset[aria-pressed=true]:before{content:"";position:absolute;top:12%;bottom:10%;left:0;width:3px;background:#aaa}
+.preset:hover:enabled,.quick-menu button:hover:enabled{color:var(--hover)}
+.parameters{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,3.6vw,54px);margin-top:11px}
+.setting{min-width:0;display:grid;grid-template-columns:max-content minmax(28px,1fr) 4ch;align-items:center;gap:10px}
+.value{font:15px "Courier New",monospace;color:#ddd;text-align:right}
+input[type=range]{appearance:none;display:block;width:100%;height:25px;margin:0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:#525252}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:7px;height:23px;margin-top:-10px;border:1px solid #cdcdcd;border-radius:0;background:#141414;box-shadow:inset 1px 0 #888}
+input[type=range]:hover::-webkit-slider-runnable-track{background:#7b7b7b}
+input[type=range]:hover::-webkit-slider-thumb{border-color:white;background:#555}
+input[type=range]::-moz-range-track{height:3px;background:#525252}
+input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcdcd;border-radius:0;background:#141414}
+.panel-footer{margin-top:14px}
+.notice{color:#b2b2b2;font-size:13px;min-height:20px;line-height:1.45;overflow-wrap:anywhere}
+.notice[data-kind=error],.notice[data-kind=busy]{color:var(--hover)}
+.quick-menu{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px clamp(11px,1.6vw,23px);margin-top:9px}
+.quick-menu button{font-size:clamp(14px,1.1vw,17px);line-height:1.65;color:#a5a5a5}
+.quick-menu button[aria-pressed=true]{color:#fff}
+.quick-menu button[aria-pressed=true]:before{content:"["}
+.quick-menu button[aria-pressed=true]:after{content:"]"}
+.quick-menu .mode{display:inline-flex;gap:clamp(11px,1.3vw,19px)}
+.quick-menu .actions{display:inline-flex;gap:clamp(13px,1.8vw,27px)}
+.quick-menu .actions:before{content:"";align-self:center;height:12px;width:1px;background:#525252}
+@media(min-width:1600px){.dialogue{padding-top:37px;padding-bottom:17px}.parameters,.panel-footer{margin-top:15px}}
+@media(max-width:850px),(max-height:600px) and (min-width:761px){
+  .shell{width:min(calc(100% - 36px),900px);padding-top:28px}
+  .stage{height:auto}.dialogue{padding-right:24px;padding-left:24px}
+}
+@media(max-width:600px){
+  .shell{width:calc(100% - 24px);padding:clamp(24px,8vh,68px) 0 20px}
+  .stage{aspect-ratio:auto;height:clamp(200px,53vw,38vh)}.dialogue{margin-top:27px;padding:23px 13px 12px}
+  .namebox{left:6%;font-size:16px;min-height:29px;padding:3px 11px;gap:9px}
+  .file-bar{gap:7px;margin-bottom:10px}.file-size{font-size:12px}.file-name{font-size:17px}
+  .preset-row{display:block}.preset-list{margin-top:5px;gap:5px 10px}.row-label,.setting-label{font-size:15px}
+  .parameters{grid-template-columns:minmax(0,1fr);gap:5px;margin-top:11px}.value{font-size:14px}
+  .panel-footer{margin-top:9px}.quick-menu{gap:2px 14px}.quick-menu .mode,.quick-menu .actions{gap:10px}
+  .quick-menu button{font-size:14px;min-height:30px}.notice{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main class="shell" aria-label="风景显影室">
+  <section class="stage" id="stage" aria-label="画面预览">
+    <div class="photo" id="photo" data-mode="result" role="img" aria-label="效果" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34" tabindex="-1">
+      <canvas id="result-canvas" width="1" height="1"></canvas><canvas id="input-canvas" width="1" height="1"></canvas>
+      <div class="tags" aria-hidden="true"><span class="tag">原图</span><span class="tag">效果</span></div>
+      <div class="divider" aria-hidden="true"><span class="knob"></span></div>
+    </div><div class="drop-mask">松开以导入照片</div>
+  </section>
+  <section class="dialogue" aria-labelledby="screen-name">
+    <h1 class="namebox" id="screen-name"><span>[<span class="wordmark">Z.A.T.O.</span> 风景显影室]</span></h1>
+    <div class="file-bar"><span class="file-name" id="file-name">风景样片</span><span class="file-size" id="file-size"></span></div>
+    <div class="preset-row"><h2 class="row-label">风格预设</h2><div class="preset-list" id="presets" role="group" aria-label="风格预设"></div></div>
+    <div class="parameters">
+      <div class="setting"><label class="setting-label" for="strength">风格强度</label><input type="range" id="strength" min="0" max="100" value="100"><output id="strength-value" class="value" for="strength"></output></div>
+      <div class="setting"><label class="setting-label" for="texture">纹理强度</label><input type="range" id="texture" min="0" max="100" value="75"><output id="texture-value" class="value" for="texture"></output></div>
+    </div>
+    <div class="panel-footer">
+      <div class="notice" data-kind="busy" role="status" aria-live="polite"><span id="message">正在载入样片…</span></div>
+      <nav class="quick-menu" aria-label="照片操作">
+        <span class="mode" role="group" aria-label="预览方式"><button data-view="original" aria-pressed="false">原图</button><button data-view="compare" aria-pressed="false">对比</button><button data-view="result" aria-pressed="true">效果</button></span>
+        <span class="actions"><button id="import">导入照片</button><button id="export" disabled>导出 PNG</button><button id="reset">复位</button></span>
+      </nav>
+    </div>
+  </section>
+  <input type="file" id="file" accept="image/*" hidden>
+</main>
+
+<script id="profile-code">
+/*__PROFILES__*/
+</script>
+<script id="engine-code">
+/*__ENGINE__*/
+</script>
+<script>
+/*__DEMO__*/
+</script>
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const profiles = window.ZatoProfiles;
+  const stage = $("stage"), photo = $("photo"), resultCanvas = $("result-canvas"), exportButton = $("export");
+  let sourceCanvas = $("input-canvas");
+  const strength = $("strength"), texture = $("texture");
+  const defaultStrength = Number(strength.value), defaultTexture = Number(texture.value);
+  const maxPixels = 32_000_000, maxSide = 16384;
+  let profileId = Object.keys(profiles)[0], imageName = "", imageEpoch = 0, revision = 0;
+  let worker = null, fallbackPixels = null, busy = false, ready = false, timer = 0;
+  let loadToken = 0, loading = false, exporting = false, split = 34;
+
+  function notice(message, kind = "ready") {
+    $("message").textContent = message;
+    $("message").parentElement.dataset.kind = kind;
+  }
+  function updateExport() { exportButton.disabled = !ready || loading || exporting; }
+  function fitPhoto() {
+    if (!imageName) return;
+    const style = getComputedStyle(stage);
+    const availableW = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const availableH = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const scale = Math.min(availableW/sourceCanvas.width,availableH/sourceCanvas.height);
+    photo.style.width = Math.max(1,Math.round(sourceCanvas.width*scale))+"px";
+    photo.style.height = Math.max(1,Math.round(sourceCanvas.height*scale))+"px";
+    updateSplit(split);
+  }
+  function updateSplit(value) {
+    split = Math.max(0,Math.min(100,value));
+    photo.style.setProperty("--split",split+"%");
+    photo.setAttribute("aria-valuenow",Math.round(split));
+    const tags = photo.querySelectorAll(".tag");
+    tags[0].hidden = photo.clientWidth*split/100 < 57;
+    tags[1].hidden = photo.clientWidth*(100-split)/100 < 57;
+  }
+  let dragPointer = null;
+  function moveDivider(event) {
+    const rect = photo.getBoundingClientRect();
+    if (rect.width) updateSplit((event.clientX-rect.left)*100/rect.width);
+  }
+  photo.addEventListener("pointerdown",event=>{
+    if (photo.dataset.mode!=="compare" || event.button!==0) return;
+    dragPointer = event.pointerId; photo.setPointerCapture(dragPointer); moveDivider(event);
+  });
+  photo.addEventListener("pointermove",event=>{ if (event.pointerId===dragPointer) moveDivider(event); });
+  photo.addEventListener("lostpointercapture",()=>{ dragPointer=null; });
+  photo.addEventListener("keydown",event=>{
+    if (photo.dataset.mode!=="compare") return;
+    const step = event.shiftKey ? 10 : 1;
+    const positions = {ArrowLeft:split-step, ArrowRight:split+step, Home:0, End:100};
+    if (event.key in positions) { event.preventDefault(); updateSplit(positions[event.key]); }
+  });
+  document.querySelectorAll("[data-view]").forEach(button=>{
+    button.addEventListener("click",()=>{
+      const view = button.dataset.view;
+      photo.dataset.mode = view; photo.tabIndex = view==="compare" ? 0 : -1;
+      photo.setAttribute("role",view==="compare" ? "slider" : "img");
+      photo.setAttribute("aria-label",view==="compare" ? "拖动原图与效果分界线" : button.textContent);
+      document.querySelectorAll("[data-view]").forEach(other=>other.setAttribute("aria-pressed",String(other===button)));
+    });
+  });
+  if ("ResizeObserver" in window) new ResizeObserver(fitPhoto).observe(stage);
+  else window.addEventListener("resize",fitPhoto);
+  function drawPresets() {
+    Object.entries(profiles).forEach(([id,profile])=>{
+      const button = document.createElement("button"), name = document.createElement("span");
+      button.className="preset"; button.dataset.profile=id; name.className="preset-name"; name.textContent=profile.label;
+      button.setAttribute("aria-pressed",String(id===profileId)); button.appendChild(name);
+      button.addEventListener("click",()=>{
+        if (profileId===id) return;
+        profileId=id; document.querySelectorAll(".preset").forEach(b=>b.setAttribute("aria-pressed",String(b===button))); schedule();
+      });
+      $("presets").appendChild(button);
+    });
+  }
+  function showValues() {
+    for (const input of [strength,texture]) {
+      $(input.id+"-value").textContent=input.value+"%"; input.style.setProperty("--fill",input.value+"%");
+    }
+  }
+  for (const input of [strength,texture]) input.addEventListener("input",()=>{showValues();schedule(100);});
+  $("reset").addEventListener("click",()=>{strength.value=defaultStrength;texture.value=defaultTexture;showValues();schedule();});
+  function parameters() {return {strength:Number(strength.value)/100, texture:Number(texture.value)/100};}
+  function schedule(delay=0) {
+    if (!imageName) return;
+    revision++; ready=false; updateExport(); clearTimeout(timer);
+    notice("正在显影…","busy");
+    timer=setTimeout(processLatest,delay);
+  }
+  function finishRender(job,out,error) {
+    busy=false;
+    if (job!==revision) {clearTimeout(timer);timer=setTimeout(processLatest,0);return;}
+    if (error) {ready=false;updateExport();notice("显影失败："+error,"error");return;}
+    try {
+      const context=resultCanvas.getContext("2d");
+      if (out) context.putImageData(out,0,0);
+      else {context.clearRect(0,0,resultCanvas.width,resultCanvas.height);context.drawImage(sourceCanvas,0,0);}
+      ready=true; photo.dataset.ready="true";
+      if (!loading) notice("显影完成 · 可拖入另一张照片");
+    } catch (e) {ready=false;notice("画布写入失败："+e.message,"error");}
+    updateExport();
+  }
+  function processLatest() {
+    if (busy || !imageName || ready) return;
+    busy=true;
+    const job=revision, currentEpoch=imageEpoch, settings=parameters(), id=profileId;
+    if (settings.strength===0) {finishRender(job,null);return;}
+    if (worker) {worker.postMessage({kind:"render",job,profileId:id,settings});return;}
+    setTimeout(()=>{
+      if (currentEpoch!==imageEpoch) return;
+      try {
+        if (!fallbackPixels) fallbackPixels=sourceCanvas.getContext("2d").getImageData(0,0,sourceCanvas.width,sourceCanvas.height);
+        finishRender(job,window.ZatoEngine.render(fallbackPixels,id,settings));
+      } catch(e) {finishRender(job,null,e.message);}
+    },0);
+  }
+  function buildWorker() {
+    const run = function() {
+      let input=null;
+      self.onmessage = ({data:m})=>{
+        try {
+          if (m.kind==="source") {input=new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height);return;}
+          const out=self.ZatoEngine.render(input,m.profileId,m.settings);
+          const pixels=out.data.buffer===input.data.buffer ? out.data.slice().buffer : out.data.buffer;
+          self.postMessage({job:m.job,width:out.width,height:out.height,pixels},[pixels]);
+        } catch(e) {self.postMessage({job:m.job,error:e.message||String(e)});}
+      };
+    };
+    const code=["self.window=self;", $("profile-code").textContent, $("engine-code").textContent, "("+run.toString()+")();"].join("\n");
+    const url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
+    try {return new Worker(url);} finally {URL.revokeObjectURL(url);}
+  }
+  function prepareRenderer(pixels) {
+    if (worker) worker.terminate();
+    worker=null; fallbackPixels=null; busy=false;
+    const epoch=imageEpoch;
+    try {
+      worker=buildWorker();
+      worker.onmessage=({data:m})=>{
+        if (epoch!==imageEpoch) return;
+        if (m.job==null) {fallback();return;}
+        try {finishRender(m.job,m.error ? null : new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height),m.error);}
+        catch(e) {finishRender(m.job,null,e.message);}
+      };
+      function fallback() {
+        if (epoch!==imageEpoch || !worker) return;
+        worker.terminate();worker=null;busy=false;processLatest();
+      }
+      worker.onerror=event=>{event.preventDefault();fallback();};
+      worker.postMessage({kind:"source",width:pixels.width,height:pixels.height,pixels:pixels.data.buffer},[pixels.data.buffer]);
+    } catch(e) {
+      if (worker) worker.terminate();
+      worker=null;fallbackPixels=pixels.data.byteLength ? pixels : null;
+    }
+  }
+  async function loadPhoto(url,name,temporary=false) {
+    const token=++loadToken;
+    loading=true;updateExport();notice("正在读取照片…","busy");
+    try {
+      const img=new Image(); img.src=url; await img.decode();
+      if (token!==loadToken) return;
+      const w=img.naturalWidth,h=img.naturalHeight;
+      if (!w || !h) throw new Error("无法读取图片尺寸。");
+      if (w*h>maxPixels || Math.max(w,h)>maxSide) throw new Error("这张照片超过 3200 万像素或单边 16384 像素，请先缩小后导入。");
+      const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+      const ctx=canvas.getContext("2d",{willReadFrequently:true});
+      if (!ctx) throw new Error("浏览器无法创建画布。");
+      ctx.drawImage(img,0,0,w,h);
+      const pixels=ctx.getImageData(0,0,w,h);
+      clearTimeout(timer); imageEpoch++;
+      canvas.id="input-canvas";sourceCanvas.replaceWith(canvas);sourceCanvas.width=sourceCanvas.height=1;sourceCanvas=canvas;
+      resultCanvas.width=w;resultCanvas.height=h;
+      resultCanvas.getContext("2d").drawImage(sourceCanvas,0,0);
+      imageName=name;$("file-name").textContent=name;$("file-name").title=name;$("file-size").textContent=w+" × "+h+" px";
+      photo.dataset.ready="true";fitPhoto();prepareRenderer(pixels);loading=false;schedule();
+    } catch(e) {
+      if (token!==loadToken) return;
+      loading=false; updateExport();
+      const msg=e.name==="EncodingError" ? "浏览器无法解码这张图片，请使用 JPG、PNG 或 WebP。" : e.message;
+      notice("导入失败："+msg,"error");
+    } finally {if (temporary) URL.revokeObjectURL(url);}
+  }
+  function openFile(file) {
+    if (!file) return;
+    if (file.type && !file.type.startsWith("image/")) {notice("请选择一张图片，例如 JPG、PNG 或 WebP。","error");return;}
+    loadPhoto(URL.createObjectURL(file),file.name,true);
+  }
+  $("import").addEventListener("click",()=>$("file").click());
+  $("file").addEventListener("change",event=>{openFile(event.target.files[0]);event.target.value="";});
+  let entered=0;
+  document.addEventListener("dragenter",e=>{
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();entered++;stage.classList.add("dragging");
+  });
+  document.addEventListener("dragover",e=>{if(e.dataTransfer.types.includes("Files")){e.preventDefault();e.dataTransfer.dropEffect="copy";}});
+  document.addEventListener("dragleave",()=>{if(--entered<=0){entered=0;stage.classList.remove("dragging");}});
+  document.addEventListener("drop",e=>{
+    e.preventDefault();entered=0;stage.classList.remove("dragging");openFile(e.dataTransfer.files[0]);
+  });
+  exportButton.addEventListener("click",async()=>{
+    if (!ready || loading || exporting) return;
+    const job=revision, epoch=imageEpoch, base=imageName.replace(/\.[^./\\]+$/,"") || "照片", label=profiles[profileId].label;
+    exporting=true;updateExport();notice("正在编码 PNG…","busy");
+    try {
+      const blob=await new Promise((resolve,reject)=>resultCanvas.toBlob(data=>data ? resolve(data) : reject(new Error("PNG 编码失败。")),"image/png"));
+      const link=document.createElement("a"), url=URL.createObjectURL(blob);
+      link.href=url;link.download=base+"-ZATO-"+label+".png";document.body.appendChild(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      if (job===revision && epoch===imageEpoch && !loading) notice("PNG 已生成 · "+link.download);
+    } catch(e) {notice("导出失败："+e.message,"error");}
+    finally {exporting=false;updateExport();}
+  });
+  drawPresets();showValues();loadPhoto(DEMO_URL,"风景样片");
+})();
+</script>
+</body>
+</html>
