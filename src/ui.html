@@ -59,7 +59,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .preset-list button[aria-pressed=true]{color:white}
 .preset-list button[aria-pressed=true]:before{content:"";position:absolute;top:12%;bottom:10%;left:0;width:3px;background:#aaa}
 .preset-list button:hover:enabled,.quick-menu button:hover:enabled{color:var(--hover)}
-.parameters{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,3.6vw,54px);margin-top:11px}
+.parameters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,2vw,34px);margin-top:11px}
 .setting{min-width:0;display:grid;grid-template-columns:max-content minmax(28px,1fr) 4ch;align-items:center;gap:10px}
 .value{font-size:16px;color:#ddd;text-align:right}
 input[type=range]{appearance:none;display:block;width:100%;height:25px;margin:0;background:transparent;cursor:pointer}
@@ -124,6 +124,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     <div class="parameters">
       <div class="setting"><label class="setting-label" for="strength">风格强度</label><input type="range" id="strength" min="0" max="100" value="100"><output id="strength-value" class="value" for="strength"></output></div>
       <div class="setting"><label class="setting-label" for="texture">纹理强度</label><input type="range" id="texture" min="0" max="100" value="75"><output id="texture-value" class="value" for="texture"></output></div>
+      <div class="setting"><label class="setting-label" for="shadow-merge">暗部归并</label><input type="range" id="shadow-merge" min="0" max="100" value="0" title="把背光区域内细碎的明暗合成大块深色"><output id="shadow-merge-value" class="value" for="shadow-merge"></output></div>
     </div>
     <div class="panel-footer">
       <div class="notice" data-kind="busy" role="status" aria-live="polite"><span id="message">正在载入样片…</span></div>
@@ -152,10 +153,10 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
   const profiles = window.ZatoProfiles;
   const stage = $("stage"), photo = $("photo"), resultCanvas = $("result-canvas"), exportButton = $("export");
   let sourceCanvas = $("input-canvas");
-  const strength = $("strength"), texture = $("texture");
+  const strength = $("strength"), texture = $("texture"), shadowMerge = $("shadow-merge");
+  const sliders = [strength, texture, shadowMerge];
   const toneButtons = document.querySelectorAll("#tone-steps button");
   let toneSteps = 0;
-  const defaultStrength = Number(strength.value), defaultTexture = Number(texture.value);
   const maxPixels = 32_000_000, maxSide = 16384;
   let profileId = Object.keys(profiles)[0], imageName = "", imageEpoch = 0, revision = 0;
   let worker = null, fallbackPixels = null, busy = false, ready = false, timer = 0;
@@ -225,11 +226,11 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     });
   }
   function showValues() {
-    for (const input of [strength,texture]) {
+    for (const input of sliders) {
       $(input.id+"-value").textContent=input.value+"%"; input.style.setProperty("--fill",input.value+"%");
     }
   }
-  for (const input of [strength,texture]) input.addEventListener("input",()=>{showValues();schedule(100);});
+  for (const input of sliders) input.addEventListener("input",()=>{showValues();schedule(100);});
   function selectToneSteps(steps) {
     toneSteps = steps;
     for (const button of toneButtons) {
@@ -245,13 +246,19 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     });
   }
   $("reset").addEventListener("click", () => {
-    strength.value = defaultStrength;
-    texture.value = defaultTexture;
+    for (const input of sliders) input.value = input.defaultValue;
     selectToneSteps(0);
     showValues();
     schedule();
   });
-  function parameters() {return {strength:Number(strength.value)/100, texture:Number(texture.value)/100, toneSteps};}
+  function parameters() {
+    return {
+      strength: Number(strength.value) / 100,
+      texture: Number(texture.value) / 100,
+      shadowMerge: Number(shadowMerge.value) / 100,
+      toneSteps
+    };
+  }
   function schedule(delay=0) {
     if (!imageName) return;
     revision++; ready=false; updateExport(); clearTimeout(timer);
@@ -372,11 +379,12 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     if (!ready || loading || exporting) return;
     const job=revision, epoch=imageEpoch, base=imageName.replace(/\.[^./\\]+$/,"") || "照片", label=profiles[profileId].label;
     const stepSuffix = toneSteps ? "-" + toneSteps + "阶" : "";
+    const shadowSuffix = Number(shadowMerge.value) ? "-暗部归并" + shadowMerge.value : "";
     exporting=true;updateExport();notice("正在编码 PNG…","busy");
     try {
       const blob=await new Promise((resolve,reject)=>resultCanvas.toBlob(data=>data ? resolve(data) : reject(new Error("PNG 编码失败。")),"image/png"));
       const link=document.createElement("a"), url=URL.createObjectURL(blob);
-      link.href=url;link.download=base+"-ZATO-"+label+stepSuffix+".png";document.body.appendChild(link);link.click();link.remove();
+      link.href=url;link.download=base+"-ZATO-"+label+stepSuffix+shadowSuffix+".png";document.body.appendChild(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       if (job===revision && epoch===imageEpoch && !loading) notice("PNG 已生成 · "+link.download);
     } catch(e) {notice("导出失败："+e.message,"error");}

@@ -11,6 +11,11 @@ globalThis.ZatoEngine = (() => {
     return Number.isFinite(value) ? limit(value, 0, 1) : fallback;
   }
 
+  function smoothUnit(v) {
+    const t = limit(v, 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
   function toneAt(quantiles, fraction) {
     const q = fraction * 32, lo = Math.min(31, Math.floor(q));
     return quantiles[lo] + (q - lo) * (quantiles[lo + 1] - quantiles[lo]);
@@ -136,9 +141,40 @@ globalThis.ZatoEngine = (() => {
       }
       rank[tone] = limit(0.84 * sum / 9 + 0.16 * tone / 255, 0, 1);
     }
-    const frame = {w, h, mapX, mapY, guide, random, rank};
+    const frame = {w, h, mapX, mapY, guide, random, rank, weight};
     cachedFrames.set(image, frame);
     return frame;
+  }
+
+  function shadowMask(frame) {
+    if (frame.shadowMask) return frame.shadowMask;
+    const {w, h, guide, rank, weight} = frame;
+    const mask = new Uint8Array(w * h);
+    const axes = [[1, 0], [0, 1], [1, 1], [-1, 1]];
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i++) {
+        if (!weight[i]) continue;
+        const center = guide[i];
+        let sum = center, paired = 0;
+        for (const [dx, dy] of axes) {
+          const x1 = x - dx, x2 = x + dx, y1 = y - dy, y2 = y + dy;
+          const a = y1 * w + x1, b = y2 * w + x2;
+          const left = x1 >= 0 && x1 < w && y1 >= 0 && y1 < h && weight[a] ? guide[a] : center;
+          const right = x2 >= 0 && x2 < w && y2 >= 0 && y2 < h && weight[b] ? guide[b] : center;
+          sum += left + right;
+          paired = Math.max(paired, Math.min(left, right));
+        }
+        // A bright center supported on both sides can be a one-pixel window
+        // mullion or a sliver of snow. An isolated fleck lacks that support.
+        const localMean = sum / 9;
+        const ridge = Math.min(center, paired) - localMean;
+        const keepLine = smoothUnit((ridge - 3) / 12);
+        const darkArea = 1 - smoothUnit((rank[Math.round(localMean)] - 0.21) / 0.35);
+        mask[i] = Math.round(255 * darkArea * (1 - keepLine));
+      }
+    }
+    frame.shadowMask = mask;
+    return mask;
   }
 
   function render(image, profileId, settings = {}) {
@@ -147,9 +183,13 @@ globalThis.ZatoEngine = (() => {
     const strength = limits(settings.strength, 1), texture = limits(settings.texture, 0.75);
     if (strength === 0) return image;
     const {width, height, data} = image;
-    const {w, h, mapX, mapY, guide, random, rank} = prepareFrame(image);
+    const frame = prepareFrame(image);
+    const {w, h, mapX, mapY, guide, random, rank} = frame;
     const {table, base} = prepareInk(profile);
     const toneMap = posterizedTones(profile.quantiles, settings.toneSteps);
+    const merge = limits(settings.shadowMerge, 0);
+    const mask = merge ? shadowMask(frame) : null;
+    const black = profile.quantiles[0], range = Math.max(1, toneAt(profile.quantiles, 0.98) - black);
     const curve = new Float32Array(256);
     for (let v = 0; v < 256; v++) {
       curve[v] = toneAt(profile.quantiles, rank[v]);
@@ -164,10 +204,16 @@ globalThis.ZatoEngine = (() => {
         const edge = Math.max(0, (horizontal[x] + vertical - 0.46) / 1.54);
         const value = curve[guide[i]];
         const shade = 1 - 0.12 * edge * edge;
-        const tone = toneMap[limit(Math.round(value * shade), 0, 255)];
+        const shaded = value * shade;
+        // Limit the effect to the dark end of the selected plate. In
+        // particular, a red dusk plate has a lower white point than snow.
+        const darkInk = mask ? 1 - smoothUnit(((shaded - black) / range - 0.18) / 0.36) : 0;
+        const mix = mask ? merge * (mask[i] / 255) * darkInk : 0;
+        const tone = toneMap[limit(Math.round(shaded + mix * (black - shaded)), 0, 255)];
         const clean = tone * 3, speck = (tone * grainLevels + random[i]) * 3;
+        const localTexture = texture * (1 - mix);
         for (let c = 0; c < 3; c++) {
-          grid[i * 3 + c] = base[clean + c] + texture * (table[speck + c] - base[clean + c]);
+          grid[i * 3 + c] = base[clean + c] + localTexture * (table[speck + c] - base[clean + c]);
         }
       }
     }

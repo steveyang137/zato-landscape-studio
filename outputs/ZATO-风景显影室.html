@@ -59,7 +59,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .preset-list button[aria-pressed=true]{color:white}
 .preset-list button[aria-pressed=true]:before{content:"";position:absolute;top:12%;bottom:10%;left:0;width:3px;background:#aaa}
 .preset-list button:hover:enabled,.quick-menu button:hover:enabled{color:var(--hover)}
-.parameters{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,3.6vw,54px);margin-top:11px}
+.parameters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,2vw,34px);margin-top:11px}
 .setting{min-width:0;display:grid;grid-template-columns:max-content minmax(28px,1fr) 4ch;align-items:center;gap:10px}
 .value{font-size:16px;color:#ddd;text-align:right}
 input[type=range]{appearance:none;display:block;width:100%;height:25px;margin:0;background:transparent;cursor:pointer}
@@ -524,6 +524,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="parameters">
       <div class="setting"><label class="setting-label" for="strength">风格强度</label><input type="range" id="strength" min="0" max="100" value="100"><output id="strength-value" class="value" for="strength"></output></div>
       <div class="setting"><label class="setting-label" for="texture">纹理强度</label><input type="range" id="texture" min="0" max="100" value="75"><output id="texture-value" class="value" for="texture"></output></div>
+      <div class="setting"><label class="setting-label" for="shadow-merge">暗部归并</label><input type="range" id="shadow-merge" min="0" max="100" value="0" title="把背光区域内细碎的明暗合成大块深色"><output id="shadow-merge-value" class="value" for="shadow-merge"></output></div>
     </div>
     <div class="panel-footer">
       <div class="notice" data-kind="busy" role="status" aria-live="polite"><span id="message">正在载入样片…</span></div>
@@ -558,6 +559,11 @@ globalThis.ZatoEngine = (() => {
 
   function limits(value, fallback) {
     return Number.isFinite(value) ? limit(value, 0, 1) : fallback;
+  }
+
+  function smoothUnit(v) {
+    const t = limit(v, 0, 1);
+    return t * t * (3 - 2 * t);
   }
 
   function toneAt(quantiles, fraction) {
@@ -685,9 +691,40 @@ globalThis.ZatoEngine = (() => {
       }
       rank[tone] = limit(0.84 * sum / 9 + 0.16 * tone / 255, 0, 1);
     }
-    const frame = {w, h, mapX, mapY, guide, random, rank};
+    const frame = {w, h, mapX, mapY, guide, random, rank, weight};
     cachedFrames.set(image, frame);
     return frame;
+  }
+
+  function shadowMask(frame) {
+    if (frame.shadowMask) return frame.shadowMask;
+    const {w, h, guide, rank, weight} = frame;
+    const mask = new Uint8Array(w * h);
+    const axes = [[1, 0], [0, 1], [1, 1], [-1, 1]];
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i++) {
+        if (!weight[i]) continue;
+        const center = guide[i];
+        let sum = center, paired = 0;
+        for (const [dx, dy] of axes) {
+          const x1 = x - dx, x2 = x + dx, y1 = y - dy, y2 = y + dy;
+          const a = y1 * w + x1, b = y2 * w + x2;
+          const left = x1 >= 0 && x1 < w && y1 >= 0 && y1 < h && weight[a] ? guide[a] : center;
+          const right = x2 >= 0 && x2 < w && y2 >= 0 && y2 < h && weight[b] ? guide[b] : center;
+          sum += left + right;
+          paired = Math.max(paired, Math.min(left, right));
+        }
+        // A bright center supported on both sides can be a one-pixel window
+        // mullion or a sliver of snow. An isolated fleck lacks that support.
+        const localMean = sum / 9;
+        const ridge = Math.min(center, paired) - localMean;
+        const keepLine = smoothUnit((ridge - 3) / 12);
+        const darkArea = 1 - smoothUnit((rank[Math.round(localMean)] - 0.21) / 0.35);
+        mask[i] = Math.round(255 * darkArea * (1 - keepLine));
+      }
+    }
+    frame.shadowMask = mask;
+    return mask;
   }
 
   function render(image, profileId, settings = {}) {
@@ -696,9 +733,13 @@ globalThis.ZatoEngine = (() => {
     const strength = limits(settings.strength, 1), texture = limits(settings.texture, 0.75);
     if (strength === 0) return image;
     const {width, height, data} = image;
-    const {w, h, mapX, mapY, guide, random, rank} = prepareFrame(image);
+    const frame = prepareFrame(image);
+    const {w, h, mapX, mapY, guide, random, rank} = frame;
     const {table, base} = prepareInk(profile);
     const toneMap = posterizedTones(profile.quantiles, settings.toneSteps);
+    const merge = limits(settings.shadowMerge, 0);
+    const mask = merge ? shadowMask(frame) : null;
+    const black = profile.quantiles[0], range = Math.max(1, toneAt(profile.quantiles, 0.98) - black);
     const curve = new Float32Array(256);
     for (let v = 0; v < 256; v++) {
       curve[v] = toneAt(profile.quantiles, rank[v]);
@@ -713,10 +754,16 @@ globalThis.ZatoEngine = (() => {
         const edge = Math.max(0, (horizontal[x] + vertical - 0.46) / 1.54);
         const value = curve[guide[i]];
         const shade = 1 - 0.12 * edge * edge;
-        const tone = toneMap[limit(Math.round(value * shade), 0, 255)];
+        const shaded = value * shade;
+        // Limit the effect to the dark end of the selected plate. In
+        // particular, a red dusk plate has a lower white point than snow.
+        const darkInk = mask ? 1 - smoothUnit(((shaded - black) / range - 0.18) / 0.36) : 0;
+        const mix = mask ? merge * (mask[i] / 255) * darkInk : 0;
+        const tone = toneMap[limit(Math.round(shaded + mix * (black - shaded)), 0, 255)];
         const clean = tone * 3, speck = (tone * grainLevels + random[i]) * 3;
+        const localTexture = texture * (1 - mix);
         for (let c = 0; c < 3; c++) {
-          grid[i * 3 + c] = base[clean + c] + texture * (table[speck + c] - base[clean + c]);
+          grid[i * 3 + c] = base[clean + c] + localTexture * (table[speck + c] - base[clean + c]);
         }
       }
     }
@@ -745,10 +792,10 @@ const DEMO_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgM
   const profiles = window.ZatoProfiles;
   const stage = $("stage"), photo = $("photo"), resultCanvas = $("result-canvas"), exportButton = $("export");
   let sourceCanvas = $("input-canvas");
-  const strength = $("strength"), texture = $("texture");
+  const strength = $("strength"), texture = $("texture"), shadowMerge = $("shadow-merge");
+  const sliders = [strength, texture, shadowMerge];
   const toneButtons = document.querySelectorAll("#tone-steps button");
   let toneSteps = 0;
-  const defaultStrength = Number(strength.value), defaultTexture = Number(texture.value);
   const maxPixels = 32_000_000, maxSide = 16384;
   let profileId = Object.keys(profiles)[0], imageName = "", imageEpoch = 0, revision = 0;
   let worker = null, fallbackPixels = null, busy = false, ready = false, timer = 0;
@@ -818,11 +865,11 @@ const DEMO_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgM
     });
   }
   function showValues() {
-    for (const input of [strength,texture]) {
+    for (const input of sliders) {
       $(input.id+"-value").textContent=input.value+"%"; input.style.setProperty("--fill",input.value+"%");
     }
   }
-  for (const input of [strength,texture]) input.addEventListener("input",()=>{showValues();schedule(100);});
+  for (const input of sliders) input.addEventListener("input",()=>{showValues();schedule(100);});
   function selectToneSteps(steps) {
     toneSteps = steps;
     for (const button of toneButtons) {
@@ -838,13 +885,19 @@ const DEMO_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgM
     });
   }
   $("reset").addEventListener("click", () => {
-    strength.value = defaultStrength;
-    texture.value = defaultTexture;
+    for (const input of sliders) input.value = input.defaultValue;
     selectToneSteps(0);
     showValues();
     schedule();
   });
-  function parameters() {return {strength:Number(strength.value)/100, texture:Number(texture.value)/100, toneSteps};}
+  function parameters() {
+    return {
+      strength: Number(strength.value) / 100,
+      texture: Number(texture.value) / 100,
+      shadowMerge: Number(shadowMerge.value) / 100,
+      toneSteps
+    };
+  }
   function schedule(delay=0) {
     if (!imageName) return;
     revision++; ready=false; updateExport(); clearTimeout(timer);
@@ -965,11 +1018,12 @@ const DEMO_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgM
     if (!ready || loading || exporting) return;
     const job=revision, epoch=imageEpoch, base=imageName.replace(/\.[^./\\]+$/,"") || "照片", label=profiles[profileId].label;
     const stepSuffix = toneSteps ? "-" + toneSteps + "阶" : "";
+    const shadowSuffix = Number(shadowMerge.value) ? "-暗部归并" + shadowMerge.value : "";
     exporting=true;updateExport();notice("正在编码 PNG…","busy");
     try {
       const blob=await new Promise((resolve,reject)=>resultCanvas.toBlob(data=>data ? resolve(data) : reject(new Error("PNG 编码失败。")),"image/png"));
       const link=document.createElement("a"), url=URL.createObjectURL(blob);
-      link.href=url;link.download=base+"-ZATO-"+label+stepSuffix+".png";document.body.appendChild(link);link.click();link.remove();
+      link.href=url;link.download=base+"-ZATO-"+label+stepSuffix+shadowSuffix+".png";document.body.appendChild(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       if (job===revision && epoch===imageEpoch && !loading) notice("PNG 已生成 · "+link.download);
     } catch(e) {notice("导出失败："+e.message,"error");}
