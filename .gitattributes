@@ -5,6 +5,3 @@
 *.md text eol=lf
 *.jpg binary
 *.png binary
-src/assets/people/*.min.js -diff linguist-vendored
-src/assets/people/*.wasm binary
-src/assets/people/*.bin binary

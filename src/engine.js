@@ -289,36 +289,17 @@ globalThis.ZatoEngine = (() => {
         }
       }
     }
-    return composite(image, frame, grid, strength, merge, settings.personMask);
+    return composite(image, frame, grid, strength);
   }
 
-  // The segmenter and the photo may use different resolutions. Map original
-  // pixel centers to the mask, so silhouettes keep their edges on export.
-  function mapPersonMask(image, frame, mask) {
-    if (!mask) return null;
-    const {width, height, data} = mask;
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
-        !data || data.length !== width * height) throw new Error("人物蒙版尺寸无效");
-    const last = frame.personMask;
-    if (last && last.data === data && last.width === width && last.height === height) return last.mapping;
-    const mapping = data.includes(1) ? {
-      data, width, x:axisIndices(image.width, width), y:axisIndices(image.height, height)
-    } : null;
-    frame.personMask = {data, width, height, mapping};
-    return mapping;
-  }
-
-  function composite(image, frame, grid, strength, merge, personMask) {
+  function composite(image, frame, grid, strength) {
     const {width, height, data} = image, {w, mapX, mapY} = frame;
-    const person = merge > 0 && mapPersonMask(image, frame, personMask);
     const out = new ImageData(width, height);
     for (let y = 0, i = 0; y < height; y++) {
       const row = mapY[y] * w;
-      const maskRow = person ? person.y[y] * person.width : 0;
       for (let x = 0; x < width; x++, i += 4) {
         const p = (row + mapX[x]) * 3;
-        const ink = person && person.data[maskRow + person.x[x]] ? 1 - merge : 1;
-        for (let c = 0; c < 3; c++) out.data[i + c] = data[i + c] + strength * (grid[p + c] * ink - data[i + c]);
+        for (let c = 0; c < 3; c++) out.data[i + c] = data[i + c] + strength * (grid[p + c] - data[i + c]);
         out.data[i + 3] = data[i + 3];
       }
     }
