@@ -42,6 +42,22 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .tag:first-child{left:8px}.tag:last-child{right:8px}
 .divider{position:absolute;left:var(--split);top:0;bottom:0;width:1px;transform:translateX(-50%);background:white;box-shadow:0 0 0 1px #1119;pointer-events:none}
 .knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);height:25px;width:12px;background:#171717;border:1px solid #ddd;box-shadow:inset 2px 0 #858585,inset -2px 0 #858585}
+.photo[data-cropping=true] .divider,.photo[data-cropping=true] .tags{display:none}
+.crop-overlay{position:absolute;inset:0;z-index:2;overflow:hidden;touch-action:none;cursor:crosshair}
+.crop-box{position:absolute;border:1px solid #fff;box-shadow:0 0 0 100vmax #0009;cursor:move}
+.crop-box:before,.crop-box:after{content:"";position:absolute;pointer-events:none}
+.crop-box:before{inset:0 33.33%;border-inline:1px solid #fff5}
+.crop-box:after{inset:33.33% 0;border-block:1px solid #fff5}
+.crop-corner{position:absolute;width:min(24px,34%);height:min(24px,34%);z-index:1}
+.crop-corner:after{content:"";position:absolute;width:9px;height:9px;border:solid white;filter:drop-shadow(0 0 1px black)}
+.crop-corner[data-corner^=n],.crop-corner[data-corner^=n]:after{top:0}
+.crop-corner[data-corner^=s],.crop-corner[data-corner^=s]:after{bottom:0}
+.crop-corner[data-corner$=w],.crop-corner[data-corner$=w]:after{left:0}
+.crop-corner[data-corner$=e],.crop-corner[data-corner$=e]:after{right:0}
+[data-corner=nw],[data-corner=se]{cursor:nwse-resize}
+[data-corner=ne],[data-corner=sw]{cursor:nesw-resize}
+[data-corner=nw]:after{border-width:3px 0 0 3px}[data-corner=ne]:after{border-width:3px 3px 0 0}
+[data-corner=sw]:after{border-width:0 0 3px 3px}[data-corner=se]:after{border-width:0 3px 3px 0}
 .drop-mask{display:none;position:absolute;z-index:4;inset:0;place-items:center;border:1px solid white;background:#000e;color:white;pointer-events:none}
 .stage.dragging .drop-mask{display:grid}
 .dialogue{position:relative;margin:clamp(20px,3vh,34px) 0 0;background:var(--dialogue);border:1px solid #fff;box-shadow:0 0 0 2px #000;padding:30px clamp(16px,3.1vw,47px) 12px}
@@ -53,6 +69,11 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .file-size{flex:none;color:var(--quiet);font-size:14px;white-space:nowrap}
 .preset-row{display:flex;align-items:baseline;gap:16px}
 .tone-row{margin-top:8px}
+.palette-row{margin-top:6px;display:flex;align-items:center;gap:16px}
+.palette-row[hidden]{display:none}
+.palette-strip{display:flex;align-items:center;gap:4px;min-height:18px}
+.palette-chip{width:24px;height:13px;border:1px solid #aaa;display:inline-block}
+.palette-strip:empty::before{content:attr(data-empty);color:var(--quiet);font-size:13px}
 .row-label,.setting-label{font-weight:normal;font-size:clamp(15px,1.18vw,18px);margin:0;white-space:nowrap}
 .preset-list{display:flex;align-items:center;gap:3px 13px;flex-wrap:wrap}
 .preset-list button{display:inline-flex;align-items:center;position:relative;padding:1px 1px 1px 9px;font-size:clamp(15px,1.3vw,20px);line-height:1.4;text-align:left;white-space:nowrap;color:#969696}
@@ -70,6 +91,14 @@ input[type=range]:hover::-webkit-slider-thumb{border-color:white;background:#555
 input[type=range]::-moz-range-track{height:3px;background:#525252}
 input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcdcd;border-radius:0;background:#141414}
 .panel-footer{margin-top:14px}
+.frame-row{margin-top:9px}
+.frame-row button:disabled{cursor:default}
+.crop-controls{display:flex;align-items:center;flex-wrap:wrap;gap:5px 14px;margin-top:6px;font-size:15px}
+.crop-controls label{display:inline-flex;align-items:center;gap:6px}
+.crop-controls select{border:1px solid #777;border-radius:0;background:#111;color:white;font:inherit}
+.crop-controls #crop-apply{color:white;text-decoration:underline;text-underline-offset:4px}
+.crop-controls output,.crop-tip{color:var(--quiet)}
+.crop-tip{margin:4px 0 0;font-size:13px}
 .notice{color:#b2b2b2;font-size:13px;min-height:20px;line-height:1.45;overflow-wrap:anywhere}
 .notice[data-kind=error],.notice[data-kind=busy]{color:var(--hover)}
 .quick-menu{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px clamp(11px,1.6vw,23px);margin-top:9px}
@@ -106,12 +135,16 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       <canvas id="result-canvas" width="1" height="1"></canvas><canvas id="input-canvas" width="1" height="1"></canvas>
       <div class="tags" aria-hidden="true"><span class="tag">原图</span><span class="tag">效果</span></div>
       <div class="divider" aria-hidden="true"><span class="knob"></span></div>
+      <div id="crop-overlay" class="crop-overlay" hidden tabindex="0" role="group" aria-label="裁切选区" aria-describedby="crop-tip">
+        <div id="crop-box" class="crop-box"><i class="crop-corner" data-corner="nw"></i><i class="crop-corner" data-corner="ne"></i><i class="crop-corner" data-corner="sw"></i><i class="crop-corner" data-corner="se"></i></div>
+      </div>
     </div><div class="drop-mask">松开以导入照片</div>
   </section>
   <section class="dialogue" aria-labelledby="screen-name">
     <h1 class="namebox" id="screen-name"><span>[<span class="wordmark">Z.A.T.O.</span> 风景显影室]</span></h1>
     <div class="file-bar"><span class="file-name" id="file-name">风景样片</span><span class="file-size" id="file-size"></span></div>
     <div class="preset-row"><h2 class="row-label">风格预设</h2><div class="preset-list" id="presets" role="group" aria-label="风格预设"></div></div>
+    <div class="palette-row" id="palette-row" hidden><h2 class="row-label">匹配色板</h2><div id="auto-palette" class="palette-strip" role="img" data-empty="…" aria-label="正在分析画面主色"></div></div>
     <div class="preset-row tone-row">
       <h2 class="row-label" id="tone-label">色彩断层</h2>
       <div class="preset-list" id="tone-steps" role="group" aria-labelledby="tone-label">
@@ -125,6 +158,20 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       <div class="setting"><label class="setting-label" for="strength">风格强度</label><input type="range" id="strength" min="0" max="100" value="100"><output id="strength-value" class="value" for="strength"></output></div>
       <div class="setting"><label class="setting-label" for="texture">纹理强度</label><input type="range" id="texture" min="0" max="100" value="75"><output id="texture-value" class="value" for="texture"></output></div>
       <div class="setting"><label class="setting-label" for="shadow-merge">暗部归并</label><input type="range" id="shadow-merge" min="0" max="100" value="0" title="把背光区域内细碎的明暗合成大块深色"><output id="shadow-merge-value" class="value" for="shadow-merge"></output></div>
+    </div>
+    <div class="preset-row frame-row">
+      <h2 class="row-label" id="frame-label">画幅</h2>
+      <div class="preset-list" role="group" aria-labelledby="frame-label">
+        <button id="rotate-left" title="逆时针旋转 90°" disabled>左转 90°</button><button id="rotate-right" title="顺时针旋转 90°" disabled>右转 90°</button>
+        <button id="crop-toggle" aria-expanded="false" aria-controls="crop-editor" disabled>裁切</button><button id="geometry-reset" disabled>还原画幅</button>
+      </div>
+    </div>
+    <div id="crop-editor" hidden>
+      <div class="crop-controls">
+        <label>裁切比例<select id="crop-ratio"><option value="free">自由</option><option value="1">1∶1</option><option value="4/3">4∶3</option><option value="16/9">16∶9</option></select></label>
+        <output id="crop-size" aria-label="选区尺寸"></output><button id="crop-apply">应用裁切</button><button id="crop-cancel">取消</button>
+      </div>
+      <p id="crop-tip" class="crop-tip">拖动框内移动，拖动四角缩放，框外可重画。方向键移动，＋／－缩放。</p>
     </div>
     <div class="panel-footer">
       <div class="notice" data-kind="busy" role="status" aria-live="polite"><span id="message">正在载入样片…</span></div>
@@ -150,9 +197,11 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
-  const profiles = window.ZatoProfiles;
+  const profiles = {...window.ZatoProfiles, auto: {label:"自动配色"}};
   const stage = $("stage"), photo = $("photo"), resultCanvas = $("result-canvas"), exportButton = $("export");
   let sourceCanvas = $("input-canvas");
+  const cropOverlay = $("crop-overlay"), cropBox = $("crop-box");
+  let originalImage = null, frame = null, selection = null, cropDrag = null;
   const strength = $("strength"), texture = $("texture"), shadowMerge = $("shadow-merge");
   const sliders = [strength, texture, shadowMerge];
   const toneButtons = document.querySelectorAll("#tone-steps button");
@@ -166,7 +215,15 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     $("message").textContent = message;
     $("message").parentElement.dataset.kind = kind;
   }
-  function updateExport() { exportButton.disabled = !ready || loading || exporting; }
+  function updateExport() {
+    exportButton.disabled = !ready || loading || exporting || !!selection;
+    const canEdit = !!frame && !loading;
+    $("rotate-left").disabled = $("rotate-right").disabled = !canEdit || !!selection;
+    $("crop-toggle").disabled = !canEdit;
+    $("geometry-reset").disabled = !canEdit || !!selection || (frame.turn === 0 &&
+      frame.w === originalImage.naturalWidth && frame.h === originalImage.naturalHeight);
+    $("crop-apply").disabled = loading;
+  }
   function fitPhoto() {
     if (!imageName) return;
     const style = getComputedStyle(stage);
@@ -191,13 +248,13 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     if (rect.width) updateSplit((event.clientX-rect.left)*100/rect.width);
   }
   photo.addEventListener("pointerdown",event=>{
-    if (photo.dataset.mode!=="compare" || event.button!==0) return;
+    if (selection || photo.dataset.mode!=="compare" || event.button!==0) return;
     dragPointer = event.pointerId; photo.setPointerCapture(dragPointer); moveDivider(event);
   });
   photo.addEventListener("pointermove",event=>{ if (event.pointerId===dragPointer) moveDivider(event); });
   photo.addEventListener("lostpointercapture",()=>{ dragPointer=null; });
   photo.addEventListener("keydown",event=>{
-    if (photo.dataset.mode!=="compare") return;
+    if (selection || photo.dataset.mode!=="compare") return;
     const step = event.shiftKey ? 10 : 1;
     const positions = {ArrowLeft:split-step, ArrowRight:split+step, Home:0, End:100};
     if (event.key in positions) { event.preventDefault(); updateSplit(positions[event.key]); }
@@ -206,7 +263,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     button.addEventListener("click",()=>{
       const view = button.dataset.view;
       photo.dataset.mode = view; photo.tabIndex = view==="compare" ? 0 : -1;
-      photo.setAttribute("role",view==="compare" ? "slider" : "img");
+      photo.setAttribute("role",selection ? "group" : view==="compare" ? "slider" : "img");
       photo.setAttribute("aria-label",view==="compare" ? "拖动原图与效果分界线" : button.textContent);
       document.querySelectorAll("[data-view]").forEach(other=>other.setAttribute("aria-pressed",String(other===button)));
     });
@@ -217,6 +274,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     Object.entries(profiles).forEach(([id,profile])=>{
       const button = document.createElement("button"), name = document.createElement("span");
       button.className="preset"; button.dataset.profile=id; name.className="preset-name"; name.textContent=profile.label;
+      if (id==="auto") button.title="分析当前画面的主色，生成专属的有限色板";
       button.setAttribute("aria-pressed",String(id===profileId)); button.appendChild(name);
       button.addEventListener("click",()=>{
         if (profileId===id) return;
@@ -224,6 +282,19 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       });
       $("presets").appendChild(button);
     });
+  }
+  let paletteEpoch = -1, paletteSteps = -1;
+  function showAutoPalette(colors) {
+    const strip = $("auto-palette");
+    const codes = (colors || []).map(rgb=>"#"+rgb.map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase());
+    const chips = codes.map(code=>{
+      const chip = document.createElement("span");
+      chip.className="palette-chip"; chip.style.backgroundColor=code; chip.title=code;
+      return chip;
+    });
+    strip.replaceChildren(...chips);
+    strip.dataset.empty=colors ? "画面全透明" : "…";
+    strip.setAttribute("aria-label",codes.length ? codes.join("、") : colors ? "画面全透明" : "正在分析画面主色");
   }
   function showValues() {
     for (const input of sliders) {
@@ -260,12 +331,17 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     };
   }
   function schedule(delay=0) {
+    $("palette-row").hidden = profileId!=="auto";
+    if (profileId==="auto" && (paletteEpoch!==imageEpoch || paletteSteps!==toneSteps)) {
+      showAutoPalette(null);
+      paletteEpoch=imageEpoch; paletteSteps=toneSteps;
+    }
     if (!imageName) return;
     revision++; ready=false; updateExport(); clearTimeout(timer);
     notice("正在显影…","busy");
     timer=setTimeout(processLatest,delay);
   }
-  function finishRender(job,out,error) {
+  function finishRender(job,out,error,palette) {
     busy=false;
     if (job!==revision) {clearTimeout(timer);timer=setTimeout(processLatest,0);return;}
     if (error) {ready=false;updateExport();notice("显影失败："+error,"error");return;}
@@ -273,6 +349,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       const context=resultCanvas.getContext("2d");
       if (out) context.putImageData(out,0,0);
       else {context.clearRect(0,0,resultCanvas.width,resultCanvas.height);context.drawImage(sourceCanvas,0,0);}
+      if (palette) showAutoPalette(palette);
       ready=true; photo.dataset.ready="true";
       if (!loading) notice("显影完成 · 可拖入另一张照片");
     } catch (e) {ready=false;notice("画布写入失败："+e.message,"error");}
@@ -282,13 +359,15 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     if (busy || !imageName || ready) return;
     busy=true;
     const job=revision, currentEpoch=imageEpoch, settings=parameters(), id=profileId;
-    if (settings.strength===0) {finishRender(job,null);return;}
+    if (settings.strength===0 && id!=="auto") {finishRender(job,null);return;}
     if (worker) {worker.postMessage({kind:"render",job,profileId:id,settings});return;}
     setTimeout(()=>{
       if (currentEpoch!==imageEpoch) return;
       try {
         if (!fallbackPixels) fallbackPixels=sourceCanvas.getContext("2d").getImageData(0,0,sourceCanvas.width,sourceCanvas.height);
-        finishRender(job,window.ZatoEngine.render(fallbackPixels,id,settings));
+        const palette = id==="auto" ? window.ZatoEngine.analyzePalette(fallbackPixels,settings.toneSteps) : null;
+        const out = settings.strength===0 ? null : window.ZatoEngine.render(fallbackPixels,id,settings);
+        finishRender(job,out,null,palette);
       } catch(e) {finishRender(job,null,e.message);}
     },0);
   }
@@ -298,9 +377,11 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       self.onmessage = ({data:m})=>{
         try {
           if (m.kind==="source") {input=new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height);return;}
+          const palette=m.profileId==="auto" ? self.ZatoEngine.analyzePalette(input,m.settings.toneSteps) : null;
+          if (m.settings.strength===0) {self.postMessage({job:m.job,palette});return;}
           const out=self.ZatoEngine.render(input,m.profileId,m.settings);
           const pixels=out.data.buffer===input.data.buffer ? out.data.slice().buffer : out.data.buffer;
-          self.postMessage({job:m.job,width:out.width,height:out.height,pixels},[pixels]);
+          self.postMessage({job:m.job,width:out.width,height:out.height,pixels,palette},[pixels]);
         } catch(e) {self.postMessage({job:m.job,error:e.message||String(e)});}
       };
     };
@@ -317,7 +398,7 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       worker.onmessage=({data:m})=>{
         if (epoch!==imageEpoch) return;
         if (m.job==null) {fallback();return;}
-        try {finishRender(m.job,m.error ? null : new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height),m.error);}
+        try {finishRender(m.job,m.pixels ? new ImageData(new Uint8ClampedArray(m.pixels),m.width,m.height) : null,m.error,m.palette);}
         catch(e) {finishRender(m.job,null,e.message);}
       };
       function fallback() {
@@ -331,6 +412,160 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       worker=null;fallbackPixels=pixels.data.byteLength ? pixels : null;
     }
   }
+  function wholeFrame(img) {
+    return {turn:0, x:0, y:0, w:img.naturalWidth, h:img.naturalHeight};
+  }
+  function displayFrame(img, next, name) {
+    const canvas = document.createElement("canvas");
+    canvas.width = next.w; canvas.height = next.h;
+    const ctx = canvas.getContext("2d", {willReadFrequently:true});
+    if (!ctx) throw new Error("浏览器无法创建画布。");
+    // The crop's origin is in the coordinate space of the rotated full image.
+    const w = img.naturalWidth, h = img.naturalHeight;
+    ctx.translate(-next.x, -next.y);
+    const transforms = [[1,0,0,1,0,0], [0,1,-1,0,h,0], [-1,0,0,-1,w,h], [0,-1,1,0,0,w]];
+    ctx.transform(...transforms[next.turn]);
+    ctx.drawImage(img, 0, 0);
+    const pixels = ctx.getImageData(0, 0, next.w, next.h);
+    clearTimeout(timer); imageEpoch++;
+    originalImage = img; frame = next; imageName = name;
+    closeCrop(false);
+    canvas.id = "input-canvas"; sourceCanvas.replaceWith(canvas);
+    sourceCanvas.width = sourceCanvas.height = 1; sourceCanvas = canvas;
+    resultCanvas.width = next.w; resultCanvas.height = next.h;
+    resultCanvas.getContext("2d").drawImage(canvas, 0, 0);
+    $("file-name").textContent = name; $("file-name").title = name;
+    $("file-size").textContent = next.w + " × " + next.h + " px";
+    photo.dataset.ready = "true"; fitPhoto(); prepareRenderer(pixels); schedule();
+  }
+  function editFrame(next) {
+    if (!frame || loading) return;
+    try {displayFrame(originalImage, next, imageName);}
+    catch (e) {notice("画幅编辑失败：" + e.message, "error");}
+  }
+  function rotateFrame(clockwise) {
+    const {turn,x,y,w,h} = frame;
+    const fullW = turn % 2 ? originalImage.naturalHeight : originalImage.naturalWidth;
+    const fullH = turn % 2 ? originalImage.naturalWidth : originalImage.naturalHeight;
+    editFrame({turn:(turn + (clockwise ? 1 : 3)) % 4,
+      x:clockwise ? fullH-y-h : y, y:clockwise ? x : fullW-x-w, w:h, h:w});
+  }
+  $("rotate-left").addEventListener("click", () => rotateFrame(false));
+  $("rotate-right").addEventListener("click", () => rotateFrame(true));
+  $("geometry-reset").addEventListener("click", () => editFrame(wholeFrame(originalImage)));
+
+  const clamp = (value,min,max) => Math.min(max, Math.max(min, value));
+  function cropRatio() {
+    const [a,b] = $("crop-ratio").value.split("/").map(Number);
+    return a ? a/(b || 1) : 0;
+  }
+  function centeredBox(cx,cy,w,h) {
+    const ratio = cropRatio();
+    if (ratio) {w = Math.min(w, h*ratio); h = w/ratio;}
+    w = clamp(Math.round(w), 1, frame.w); h = clamp(Math.round(h), 1, frame.h);
+    return {x:clamp(Math.round(cx-w/2),0,frame.w-w), y:clamp(Math.round(cy-h/2),0,frame.h-h), w,h};
+  }
+  function showSelection(box) {
+    selection = box;
+    cropBox.style.left = box.x/frame.w*100 + "%"; cropBox.style.top = box.y/frame.h*100 + "%";
+    cropBox.style.width = box.w/frame.w*100 + "%"; cropBox.style.height = box.h/frame.h*100 + "%";
+    $("crop-size").textContent = box.w + " × " + box.h + " px";
+  }
+  function closeCrop(focusToggle) {
+    if (!selection) return;
+    const pointer = cropDrag && cropDrag.id;
+    cropDrag = null; selection = null;
+    if (pointer != null && cropOverlay.hasPointerCapture(pointer)) cropOverlay.releasePointerCapture(pointer);
+    cropOverlay.hidden = $("crop-editor").hidden = true;
+    delete photo.dataset.cropping;
+    photo.setAttribute("role",photo.dataset.mode === "compare" ? "slider" : "img");
+    $("crop-toggle").setAttribute("aria-expanded","false");
+    updateExport();
+    if (focusToggle) $("crop-toggle").focus({preventScroll:true});
+  }
+  function startCrop() {
+    $("crop-ratio").value = "free";
+    showSelection(centeredBox(frame.w/2, frame.h/2, frame.w*.8, frame.h*.8));
+    cropOverlay.hidden = $("crop-editor").hidden = false;
+    photo.dataset.cropping = "true"; photo.setAttribute("role","group");
+    $("crop-toggle").setAttribute("aria-expanded","true");
+    updateExport(); cropOverlay.focus({preventScroll:true});
+  }
+  function applyCrop() {
+    if (!selection || loading) return;
+    const {x,y,w,h} = selection;
+    editFrame({...frame, x:frame.x+x, y:frame.y+y, w,h});
+    if (!selection) $("crop-toggle").focus({preventScroll:true});
+  }
+  $("crop-toggle").addEventListener("click", () => selection ? closeCrop(true) : startCrop());
+  $("crop-apply").addEventListener("click", applyCrop);
+  $("crop-cancel").addEventListener("click", () => closeCrop(true));
+  $("crop-ratio").addEventListener("change", () => {
+    const {x,y,w,h} = selection;
+    showSelection(centeredBox(x+w/2, y+h/2, w, h));
+  });
+  function cropPoint(event) {
+    const bounds = cropOverlay.getBoundingClientRect();
+    return {x:clamp(Math.round((event.clientX-bounds.left)*frame.w/bounds.width),0,frame.w),
+      y:clamp(Math.round((event.clientY-bounds.top)*frame.h/bounds.height),0,frame.h)};
+  }
+  function boxFromCorner(anchor, point, corner) {
+    let dx = corner ? (corner.endsWith("e") ? 1 : -1) : (point.x >= anchor.x ? 1 : -1);
+    let dy = corner ? (corner.startsWith("s") ? 1 : -1) : (point.y >= anchor.y ? 1 : -1);
+    if (anchor.x === 0) dx = 1; else if (anchor.x === frame.w) dx = -1;
+    if (anchor.y === 0) dy = 1; else if (anchor.y === frame.h) dy = -1;
+    const maxW = dx > 0 ? frame.w-anchor.x : anchor.x, maxH = dy > 0 ? frame.h-anchor.y : anchor.y;
+    let w = clamp((point.x-anchor.x)*dx,1,maxW), h = clamp((point.y-anchor.y)*dy,1,maxH);
+    const ratio = cropRatio();
+    if (ratio) {w = Math.min(Math.max(w,h*ratio),maxW,maxH*ratio); h = w/ratio;}
+    w = Math.max(1,Math.round(w)); h = Math.max(1,Math.round(h));
+    return {x:dx > 0 ? anchor.x : anchor.x-w, y:dy > 0 ? anchor.y : anchor.y-h, w,h};
+  }
+  cropOverlay.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || cropDrag || !selection) return;
+    event.preventDefault(); cropOverlay.focus({preventScroll:true});
+    const start = cropPoint(event), box = {...selection}, corner = event.target.dataset.corner;
+    const moving = !corner && cropBox.contains(event.target);
+    const anchor = corner ? {x:corner.endsWith("w") ? box.x+box.w : box.x,
+      y:corner.startsWith("n") ? box.y+box.h : box.y} : start;
+    cropDrag = {id:event.pointerId, start, anchor, box, corner, moving};
+    cropOverlay.setPointerCapture(event.pointerId);
+  });
+  function dragCrop(event) {
+    if (!cropDrag || cropDrag.id !== event.pointerId) return;
+    const {start,anchor,box,corner,moving} = cropDrag, point = cropPoint(event);
+    if (moving) {
+      showSelection({...box, x:clamp(box.x+point.x-start.x,0,frame.w-box.w),
+        y:clamp(box.y+point.y-start.y,0,frame.h-box.h)});
+    } else if (corner) {
+      const x = corner.endsWith("w") ? box.x : box.x+box.w;
+      const y = corner.startsWith("n") ? box.y : box.y+box.h;
+      showSelection(boxFromCorner(anchor,{x:x+point.x-start.x,y:y+point.y-start.y},corner));
+    } else if (point.x !== start.x || point.y !== start.y) {
+      showSelection(boxFromCorner(anchor,point,corner));
+    }
+  }
+  cropOverlay.addEventListener("pointermove", dragCrop);
+  cropOverlay.addEventListener("pointerup", dragCrop);
+  cropOverlay.addEventListener("lostpointercapture", () => {cropDrag = null;});
+  cropOverlay.addEventListener("keydown", event => {
+    if (!selection) return;
+    const {x,y,w,h} = selection, step = event.shiftKey ? 10 : 1;
+    const deltas = {ArrowLeft:[-step,0], ArrowRight:[step,0], ArrowUp:[0,-step], ArrowDown:[0,step]};
+    if (event.key in deltas) {
+      const [dx,dy] = deltas[event.key];
+      showSelection({...selection,x:clamp(x+dx,0,frame.w-w),y:clamp(y+dy,0,frame.h-h)});
+    } else if (["+", "=", "-"].includes(event.key)) {
+      const scale = event.key === "-" ? 0.9 : 1.1;
+      const size = n => n + Math.sign(scale-1)*Math.max(1,Math.round(n*.1));
+      showSelection(centeredBox(x+w/2,y+h/2,clamp(size(w),1,frame.w),clamp(size(h),1,frame.h)));
+    } else if (event.key === "Enter") {applyCrop();}
+    else return;
+    event.preventDefault(); event.stopPropagation();
+  });
+  document.addEventListener("keydown", event => {
+    if (selection && event.key === "Escape") {event.preventDefault(); closeCrop(true);}
+  });
   async function loadPhoto(url,name,temporary=false) {
     const token=++loadToken;
     loading=true;updateExport();notice("正在读取照片…","busy");
@@ -340,17 +575,8 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
       const w=img.naturalWidth,h=img.naturalHeight;
       if (!w || !h) throw new Error("无法读取图片尺寸。");
       if (w*h>maxPixels || Math.max(w,h)>maxSide) throw new Error("这张照片超过 3200 万像素或单边 16384 像素，请先缩小后导入。");
-      const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
-      const ctx=canvas.getContext("2d",{willReadFrequently:true});
-      if (!ctx) throw new Error("浏览器无法创建画布。");
-      ctx.drawImage(img,0,0,w,h);
-      const pixels=ctx.getImageData(0,0,w,h);
-      clearTimeout(timer); imageEpoch++;
-      canvas.id="input-canvas";sourceCanvas.replaceWith(canvas);sourceCanvas.width=sourceCanvas.height=1;sourceCanvas=canvas;
-      resultCanvas.width=w;resultCanvas.height=h;
-      resultCanvas.getContext("2d").drawImage(sourceCanvas,0,0);
-      imageName=name;$("file-name").textContent=name;$("file-name").title=name;$("file-size").textContent=w+" × "+h+" px";
-      photo.dataset.ready="true";fitPhoto();prepareRenderer(pixels);loading=false;schedule();
+      displayFrame(img,wholeFrame(img),name);
+      loading=false;updateExport();
     } catch(e) {
       if (token!==loadToken) return;
       loading=false; updateExport();

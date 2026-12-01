@@ -177,18 +177,168 @@ globalThis.ZatoEngine = (() => {
     return mask;
   }
 
+  const luminance = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+  function colorDistance(r, g, b, color) {
+    const dr = r - color[0], dg = g - color[1], db = b - color[2];
+    return 0.30 * dr * dr + 0.52 * dg * dg + 0.18 * db * db;
+  }
+
+  function closestColor(colors, r, g, b) {
+    let best = 0, distance = Infinity;
+    for (let k = 0; k < colors.length; k++) {
+      const d = colorDistance(r, g, b, colors[k]);
+      if (d < distance) { best = k; distance = d; }
+    }
+    return best;
+  }
+
+  function adaptiveSamples(image, frame) {
+    if (frame.samples) return frame.samples;
+    const {width, height, data} = image, {w, h, mapX, mapY, weight} = frame;
+    const rgb = new Uint8ClampedArray(w * h * 3);
+    if (w === width && h === height) {
+      for (let p = 0, i = 0; p < rgb.length; p += 3, i += 4) {
+        rgb[p] = data[i]; rgb[p + 1] = data[i + 1]; rgb[p + 2] = data[i + 2];
+      }
+    } else {
+      const sums = new Float32Array(rgb.length);
+      for (let y = 0, i = 0; y < height; y++) {
+        const row = mapY[y] * w;
+        for (let x = 0; x < width; x++, i += 4) {
+          const p = (row + mapX[x]) * 3, a = data[i + 3] / 255;
+          for (let c = 0; c < 3; c++) sums[p + c] += data[i + c] * a;
+        }
+      }
+      for (let i = 0; i < weight.length; i++) {
+        if (weight[i]) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = sums[i * 3 + c] / weight[i];
+      }
+    }
+    // Keep the actual means of occupied 4-bit RGB bins. Transparent padding
+    // and nearly invisible colors should not use up the scene's ink colors.
+    const countsX = new Uint32Array(w), countsY = new Uint32Array(h);
+    for (const x of mapX) countsX[x]++;
+    for (const y of mapY) countsY[y]++;
+    const bins = new Float64Array(4096 * 4);
+    let total = 0;
+    for (let y = 0, i = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, i++) {
+        if (!weight[i]) continue;
+        const opacity = weight[i] / (countsX[x] * countsY[y]);
+        const mass = weight[i] * opacity * opacity;
+        const p = i * 3, r = rgb[p], g = rgb[p + 1], b = rgb[p + 2];
+        const bin = ((r >> 4) * 256 + (g >> 4) * 16 + (b >> 4)) * 4;
+        bins[bin] += r * mass; bins[bin + 1] += g * mass; bins[bin + 2] += b * mass;
+        bins[bin + 3] += mass;
+        total += mass;
+      }
+    }
+    const points = [];
+    for (let i = 0; i < bins.length; i += 4) {
+      const m = bins[i + 3];
+      if (m) points.push([bins[i] / m, bins[i + 1] / m, bins[i + 2] / m, m]);
+    }
+    frame.samples = {rgb, points, total, palettes: new Map()};
+    return frame.samples;
+  }
+
+  function adaptiveInks(samples, toneSteps) {
+    const count = toneSteps === 3 ? 3 : 6;
+    if (samples.palettes.has(count)) return samples.palettes.get(count);
+    const {points, total} = samples;
+    let centers = [], inks = [];
+    if (points.length) {
+      centers.push(points.reduce((a, b) => a[3] >= b[3] ? a : b).slice(0, 3));
+      while (centers.length < count) {
+        let next, best = 0;
+        for (const p of points) {
+          const k = closestColor(centers, p[0], p[1], p[2]);
+          const d = colorDistance(p[0], p[1], p[2], centers[k]);
+          const score = d * Math.sqrt(p[3]);
+          if (d >= 64 && score > best) { next = p; best = score; }
+        }
+        if (!next) break;
+        centers.push(next.slice(0, 3));
+      }
+      // Population-weighted Lloyd refinement, with deterministic seeds and
+      // tie breaks so reopening the same photograph selects the same inks.
+      let sums;
+      for (let pass = 0; pass < 10; pass++) {
+        sums = centers.map(() => [0, 0, 0, 0]);
+        for (const p of points) {
+          const sum = sums[closestColor(centers, p[0], p[1], p[2])];
+          for (let c = 0; c < 3; c++) sum[c] += p[c] * p[3];
+          sum[3] += p[3];
+        }
+        let motion = 0;
+        centers = sums.map((s, i) => {
+          if (!s[3]) return centers[i];
+          const mean = [s[0] / s[3], s[1] / s[3], s[2] / s[3]];
+          motion = Math.max(motion, colorDistance(...mean, centers[i]));
+          return mean;
+        });
+        if (motion < 0.25) break;
+      }
+      centers = centers.filter((_, i) => sums[i][3] >= 0.003 * total);
+      centers.sort((a, b) => luminance(...a) - luminance(...b));
+      inks = centers.map(color => {
+        const y = luminance(...color);
+        const shift = -Math.min(16, 0.45 * y) * (1 - smoothUnit(y / 116))
+          + 7 * smoothUnit((y - 138) / 102);
+        return color.map(v => limit(Math.round(v + shift), 0, 255));
+      });
+    }
+    const palette = {centers, inks};
+    samples.palettes.set(count, palette);
+    return palette;
+  }
+
+  function analyzePalette(image, toneSteps = 0) {
+    const samples = adaptiveSamples(image, prepareFrame(image));
+    return adaptiveInks(samples, toneSteps).inks.map(color => color.slice());
+  }
+
+  function adaptiveGrid(image, frame, settings, texture, mask, merge) {
+    const {guide, random} = frame;
+    const samples = adaptiveSamples(image, frame);
+    const {centers, inks} = adaptiveInks(samples, settings.toneSteps);
+    const grid = new Uint8ClampedArray(samples.rgb.length);
+    if (!inks.length) return grid;
+    const dark = centers[0], black = luminance(...dark);
+    const span = Math.max(1, luminance(...centers[centers.length - 1]) - black);
+    const step = [3, 6, 12].includes(settings.toneSteps) ? span / (settings.toneSteps - 1) : 0;
+    const grain = texture * Math.min(36, 0.2 * span);
+    for (let i = 0, p = 0; i < guide.length; i++, p += 3) {
+      const r = samples.rgb[p], g = samples.rgb[p + 1], b = samples.rgb[p + 2];
+      const mix = mask ? merge * mask[i] / 255 : 0;
+      const y = guide[i], band = step ? black + Math.round((y - black) / step) * step : y;
+      // Dither between real inks. Two differently colored walls can share
+      // a luminance band while still receiving different paint colors.
+      const shift = band - luminance(r, g, b) + grain * (random[i] / (grainLevels - 1) * 2 - 1);
+      const index = closestColor(centers,
+        (r + shift) * (1 - mix) + dark[0] * mix,
+        (g + shift) * (1 - mix) + dark[1] * mix,
+        (b + shift) * (1 - mix) + dark[2] * mix);
+      const ink = inks[index];
+      grid[p] = ink[0]; grid[p + 1] = ink[1]; grid[p + 2] = ink[2];
+    }
+    return grid;
+  }
+
   function render(image, profileId, settings = {}) {
     const profile = globalThis.ZatoProfiles[profileId];
-    if (!profile) throw new Error("未知风格预设");
+    if (!profile && profileId !== "auto") throw new Error("未知风格预设");
     const strength = limits(settings.strength, 1), texture = limits(settings.texture, 0.75);
     if (strength === 0) return image;
-    const {width, height, data} = image;
     const frame = prepareFrame(image);
-    const {w, h, mapX, mapY, guide, random, rank} = frame;
-    const {table, base} = prepareInk(profile);
-    const toneMap = posterizedTones(profile.quantiles, settings.toneSteps);
     const merge = limits(settings.shadowMerge, 0);
     const mask = merge ? shadowMask(frame) : null;
+    if (profileId === "auto") {
+      return composite(image, frame, adaptiveGrid(image, frame, settings, texture, mask, merge), strength);
+    }
+    const {w, h, guide, random, rank} = frame;
+    const {table, base} = prepareInk(profile);
+    const toneMap = posterizedTones(profile.quantiles, settings.toneSteps);
     const black = profile.quantiles[0], range = Math.max(1, toneAt(profile.quantiles, 0.98) - black);
     const curve = new Float32Array(256);
     for (let v = 0; v < 256; v++) {
@@ -217,6 +367,11 @@ globalThis.ZatoEngine = (() => {
         }
       }
     }
+    return composite(image, frame, grid, strength);
+  }
+
+  function composite(image, frame, grid, strength) {
+    const {width, height, data} = image, {w, mapX, mapY} = frame;
     const out = new ImageData(width, height);
     for (let y = 0, i = 0; y < height; y++) {
       const row = mapY[y] * w;
@@ -228,5 +383,5 @@ globalThis.ZatoEngine = (() => {
     }
     return out;
   }
-  return {render};
+  return {render, analyzePalette};
 })();

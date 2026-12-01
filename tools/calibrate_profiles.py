@@ -43,6 +43,7 @@ SCENES = {
     "amber": ("琥珀盛夏", ["garagessummer", "skysummer"]),
     "night": ("蓝黑夜景", ["roofsnight", "streetnightedit", "school_night"]),
     "sunset": ("绯红落日", ["sunrise2"]),
+    "green": ("青绿灯影", ["streetlightg", "sch_corridor", "sch_window"]),
 }
 
 
@@ -160,7 +161,7 @@ def save_profiles(path, profiles):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="从提取的原版背景重新校准五套风景预设。")
+    parser = argparse.ArgumentParser(description="从提取的原版背景重新校准风景预设。")
     parser.add_argument("--input", type=Path, default=ROOT / "outputs" / "游戏背景",
                         help="包含已提取 PNG 的目录（默认 outputs/游戏背景）")
     parser.add_argument("--output", type=Path, default=ROOT / "src" / "profiles.js",
