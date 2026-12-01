@@ -11,7 +11,10 @@ def main():
     src = ROOT / "src"
     html = (src / "ui.html").read_text(encoding="utf-8")
     photo = base64.b64encode((src / "assets/courtyard.jpg").read_bytes()).decode("ascii")
+    font = base64.b64encode((src / "assets/fusion-pixel-zh-hans.woff2").read_bytes()).decode("ascii")
     sections = {
+        "FONT": font,
+        "FONT_NOTICES": (src / "assets/FONT-NOTICES.txt").read_text(encoding="utf-8"),
         "ENGINE": (src / "engine.js").read_text(encoding="utf-8"),
         "PROFILES": (src / "profiles.js").read_text(encoding="utf-8"),
         "DEMO": "const DEMO_URL = " + json.dumps("data:image/jpeg;base64," + photo) + ";",
