@@ -52,12 +52,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .file-size,.value,.notice,.quick-menu{font-variant-numeric:tabular-nums}
 .file-size{flex:none;color:var(--quiet);font-size:14px;white-space:nowrap}
 .preset-row{display:flex;align-items:baseline;gap:16px}
+.tone-row{margin-top:8px}
 .row-label,.setting-label{font-weight:normal;font-size:clamp(15px,1.18vw,18px);margin:0;white-space:nowrap}
 .preset-list{display:flex;align-items:center;gap:3px 13px;flex-wrap:wrap}
-.preset{display:inline-flex;align-items:center;position:relative;padding:1px 1px 1px 9px;font-size:clamp(15px,1.3vw,20px);line-height:1.4;text-align:left;white-space:nowrap;color:#969696}
-.preset[aria-pressed=true]{color:white}
-.preset[aria-pressed=true]:before{content:"";position:absolute;top:12%;bottom:10%;left:0;width:3px;background:#aaa}
-.preset:hover:enabled,.quick-menu button:hover:enabled{color:var(--hover)}
+.preset-list button{display:inline-flex;align-items:center;position:relative;padding:1px 1px 1px 9px;font-size:clamp(15px,1.3vw,20px);line-height:1.4;text-align:left;white-space:nowrap;color:#969696}
+.preset-list button[aria-pressed=true]{color:white}
+.preset-list button[aria-pressed=true]:before{content:"";position:absolute;top:12%;bottom:10%;left:0;width:3px;background:#aaa}
+.preset-list button:hover:enabled,.quick-menu button:hover:enabled{color:var(--hover)}
 .parameters{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,3.6vw,54px);margin-top:11px}
 .setting{min-width:0;display:grid;grid-template-columns:max-content minmax(28px,1fr) 4ch;align-items:center;gap:10px}
 .value{font-size:16px;color:#ddd;text-align:right}
@@ -511,6 +512,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <h1 class="namebox" id="screen-name"><span>[<span class="wordmark">Z.A.T.O.</span> 风景显影室]</span></h1>
     <div class="file-bar"><span class="file-name" id="file-name">风景样片</span><span class="file-size" id="file-size"></span></div>
     <div class="preset-row"><h2 class="row-label">风格预设</h2><div class="preset-list" id="presets" role="group" aria-label="风格预设"></div></div>
+    <div class="preset-row tone-row">
+      <h2 class="row-label" id="tone-label">色彩断层</h2>
+      <div class="preset-list" id="tone-steps" role="group" aria-labelledby="tone-label">
+        <button data-steps="0" aria-pressed="true" title="保留预设的连续明暗">连续</button>
+        <button data-steps="12" aria-pressed="false" title="细分为十二档色阶">12 阶</button>
+        <button data-steps="6" aria-pressed="false" title="把明暗收成六档，显出色带边缘">6 阶</button>
+        <button data-steps="3" aria-pressed="false" title="只保留三档底色，形成大片明暗">3 阶</button>
+      </div>
+    </div>
     <div class="parameters">
       <div class="setting"><label class="setting-label" for="strength">风格强度</label><input type="range" id="strength" min="0" max="100" value="100"><output id="strength-value" class="value" for="strength"></output></div>
       <div class="setting"><label class="setting-label" for="texture">纹理强度</label><input type="range" id="texture" min="0" max="100" value="75"><output id="texture-value" class="value" for="texture"></output></div>
@@ -544,9 +554,36 @@ globalThis.ZatoEngine = (() => {
   const inkTables = new Map();
   const cachedFrames = new WeakMap();
   const limit = (v, min, max) => Math.max(min, Math.min(max, v));
+  const continuousTones = Uint8Array.from({length: 256}, (_, i) => i);
 
   function limits(value, fallback) {
     return Number.isFinite(value) ? limit(value, 0, 1) : fallback;
+  }
+
+  function toneAt(quantiles, fraction) {
+    const q = fraction * 32, lo = Math.min(31, Math.floor(q));
+    return quantiles[lo] + (q - lo) * (quantiles[lo + 1] - quantiles[lo]);
+  }
+
+  function posterizedTones(quantiles, steps) {
+    if (![3, 6, 12].includes(steps)) return continuousTones;
+    const black = quantiles[0], white = toneAt(quantiles, 0.98);
+    const levels = new Uint8Array(steps);
+    for (let i = 0; i < steps; i++) {
+      const position = i / (steps - 1);
+      // Space the inks partly by measured scene exposure. The linear part
+      // keeps separate shadow bands even on plates with a long black tail.
+      const even = black + (white - black) * position;
+      const measured = toneAt(quantiles, 0.98 * position);
+      levels[i] = Math.round(0.45 * even + 0.55 * measured);
+    }
+    const table = new Uint8Array(256);
+    let band = 0;
+    for (let v = 0; v < table.length; v++) {
+      while (band + 1 < steps && 2 * v > levels[band] + levels[band + 1]) band++;
+      table[v] = levels[band];
+    }
+    return table;
   }
 
   // Choose whole measured RGB triplets. Independent per-channel noise would
@@ -661,11 +698,10 @@ globalThis.ZatoEngine = (() => {
     const {width, height, data} = image;
     const {w, h, mapX, mapY, guide, random, rank} = prepareFrame(image);
     const {table, base} = prepareInk(profile);
+    const toneMap = posterizedTones(profile.quantiles, settings.toneSteps);
     const curve = new Float32Array(256);
     for (let v = 0; v < 256; v++) {
-      const q = rank[v] * 32, lo = Math.min(31, Math.floor(q));
-      const lower = profile.quantiles[lo], upper = profile.quantiles[lo + 1];
-      curve[v] = lower + (q - lo) * (upper - lower);
+      curve[v] = toneAt(profile.quantiles, rank[v]);
     }
 
     const grid = new Uint8ClampedArray(w * h * 3);
@@ -677,7 +713,7 @@ globalThis.ZatoEngine = (() => {
         const edge = Math.max(0, (horizontal[x] + vertical - 0.46) / 1.54);
         const value = curve[guide[i]];
         const shade = 1 - 0.12 * edge * edge;
-        const tone = limit(Math.round(value * shade), 0, 255);
+        const tone = toneMap[limit(Math.round(value * shade), 0, 255)];
         const clean = tone * 3, speck = (tone * grainLevels + random[i]) * 3;
         for (let c = 0; c < 3; c++) {
           grid[i * 3 + c] = base[clean + c] + texture * (table[speck + c] - base[clean + c]);
@@ -710,6 +746,8 @@ const DEMO_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgM
   const stage = $("stage"), photo = $("photo"), resultCanvas = $("result-canvas"), exportButton = $("export");
   let sourceCanvas = $("input-canvas");
   const strength = $("strength"), texture = $("texture");
+  const toneButtons = document.querySelectorAll("#tone-steps button");
+  let toneSteps = 0;
   const defaultStrength = Number(strength.value), defaultTexture = Number(texture.value);
   const maxPixels = 32_000_000, maxSide = 16384;
   let profileId = Object.keys(profiles)[0], imageName = "", imageEpoch = 0, revision = 0;
@@ -785,8 +823,28 @@ const DEMO_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgM
     }
   }
   for (const input of [strength,texture]) input.addEventListener("input",()=>{showValues();schedule(100);});
-  $("reset").addEventListener("click",()=>{strength.value=defaultStrength;texture.value=defaultTexture;showValues();schedule();});
-  function parameters() {return {strength:Number(strength.value)/100, texture:Number(texture.value)/100};}
+  function selectToneSteps(steps) {
+    toneSteps = steps;
+    for (const button of toneButtons) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.steps) === steps));
+    }
+  }
+  for (const button of toneButtons) {
+    button.addEventListener("click", () => {
+      const steps = Number(button.dataset.steps);
+      if (steps === toneSteps) return;
+      selectToneSteps(steps);
+      schedule();
+    });
+  }
+  $("reset").addEventListener("click", () => {
+    strength.value = defaultStrength;
+    texture.value = defaultTexture;
+    selectToneSteps(0);
+    showValues();
+    schedule();
+  });
+  function parameters() {return {strength:Number(strength.value)/100, texture:Number(texture.value)/100, toneSteps};}
   function schedule(delay=0) {
     if (!imageName) return;
     revision++; ready=false; updateExport(); clearTimeout(timer);
@@ -906,11 +964,12 @@ const DEMO_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgM
   exportButton.addEventListener("click",async()=>{
     if (!ready || loading || exporting) return;
     const job=revision, epoch=imageEpoch, base=imageName.replace(/\.[^./\\]+$/,"") || "照片", label=profiles[profileId].label;
+    const stepSuffix = toneSteps ? "-" + toneSteps + "阶" : "";
     exporting=true;updateExport();notice("正在编码 PNG…","busy");
     try {
       const blob=await new Promise((resolve,reject)=>resultCanvas.toBlob(data=>data ? resolve(data) : reject(new Error("PNG 编码失败。")),"image/png"));
       const link=document.createElement("a"), url=URL.createObjectURL(blob);
-      link.href=url;link.download=base+"-ZATO-"+label+".png";document.body.appendChild(link);link.click();link.remove();
+      link.href=url;link.download=base+"-ZATO-"+label+stepSuffix+".png";document.body.appendChild(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       if (job===revision && epoch===imageEpoch && !loading) notice("PNG 已生成 · "+link.download);
     } catch(e) {notice("导出失败："+e.message,"error");}

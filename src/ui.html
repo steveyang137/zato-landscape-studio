@@ -52,12 +52,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .file-size,.value,.notice,.quick-menu{font-variant-numeric:tabular-nums}
 .file-size{flex:none;color:var(--quiet);font-size:14px;white-space:nowrap}
 .preset-row{display:flex;align-items:baseline;gap:16px}
+.tone-row{margin-top:8px}
 .row-label,.setting-label{font-weight:normal;font-size:clamp(15px,1.18vw,18px);margin:0;white-space:nowrap}
 .preset-list{display:flex;align-items:center;gap:3px 13px;flex-wrap:wrap}
-.preset{display:inline-flex;align-items:center;position:relative;padding:1px 1px 1px 9px;font-size:clamp(15px,1.3vw,20px);line-height:1.4;text-align:left;white-space:nowrap;color:#969696}
-.preset[aria-pressed=true]{color:white}
-.preset[aria-pressed=true]:before{content:"";position:absolute;top:12%;bottom:10%;left:0;width:3px;background:#aaa}
-.preset:hover:enabled,.quick-menu button:hover:enabled{color:var(--hover)}
+.preset-list button{display:inline-flex;align-items:center;position:relative;padding:1px 1px 1px 9px;font-size:clamp(15px,1.3vw,20px);line-height:1.4;text-align:left;white-space:nowrap;color:#969696}
+.preset-list button[aria-pressed=true]{color:white}
+.preset-list button[aria-pressed=true]:before{content:"";position:absolute;top:12%;bottom:10%;left:0;width:3px;background:#aaa}
+.preset-list button:hover:enabled,.quick-menu button:hover:enabled{color:var(--hover)}
 .parameters{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,3.6vw,54px);margin-top:11px}
 .setting{min-width:0;display:grid;grid-template-columns:max-content minmax(28px,1fr) 4ch;align-items:center;gap:10px}
 .value{font-size:16px;color:#ddd;text-align:right}
@@ -111,6 +112,15 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     <h1 class="namebox" id="screen-name"><span>[<span class="wordmark">Z.A.T.O.</span> 风景显影室]</span></h1>
     <div class="file-bar"><span class="file-name" id="file-name">风景样片</span><span class="file-size" id="file-size"></span></div>
     <div class="preset-row"><h2 class="row-label">风格预设</h2><div class="preset-list" id="presets" role="group" aria-label="风格预设"></div></div>
+    <div class="preset-row tone-row">
+      <h2 class="row-label" id="tone-label">色彩断层</h2>
+      <div class="preset-list" id="tone-steps" role="group" aria-labelledby="tone-label">
+        <button data-steps="0" aria-pressed="true" title="保留预设的连续明暗">连续</button>
+        <button data-steps="12" aria-pressed="false" title="细分为十二档色阶">12 阶</button>
+        <button data-steps="6" aria-pressed="false" title="把明暗收成六档，显出色带边缘">6 阶</button>
+        <button data-steps="3" aria-pressed="false" title="只保留三档底色，形成大片明暗">3 阶</button>
+      </div>
+    </div>
     <div class="parameters">
       <div class="setting"><label class="setting-label" for="strength">风格强度</label><input type="range" id="strength" min="0" max="100" value="100"><output id="strength-value" class="value" for="strength"></output></div>
       <div class="setting"><label class="setting-label" for="texture">纹理强度</label><input type="range" id="texture" min="0" max="100" value="75"><output id="texture-value" class="value" for="texture"></output></div>
@@ -143,6 +153,8 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
   const stage = $("stage"), photo = $("photo"), resultCanvas = $("result-canvas"), exportButton = $("export");
   let sourceCanvas = $("input-canvas");
   const strength = $("strength"), texture = $("texture");
+  const toneButtons = document.querySelectorAll("#tone-steps button");
+  let toneSteps = 0;
   const defaultStrength = Number(strength.value), defaultTexture = Number(texture.value);
   const maxPixels = 32_000_000, maxSide = 16384;
   let profileId = Object.keys(profiles)[0], imageName = "", imageEpoch = 0, revision = 0;
@@ -218,8 +230,28 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
     }
   }
   for (const input of [strength,texture]) input.addEventListener("input",()=>{showValues();schedule(100);});
-  $("reset").addEventListener("click",()=>{strength.value=defaultStrength;texture.value=defaultTexture;showValues();schedule();});
-  function parameters() {return {strength:Number(strength.value)/100, texture:Number(texture.value)/100};}
+  function selectToneSteps(steps) {
+    toneSteps = steps;
+    for (const button of toneButtons) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.steps) === steps));
+    }
+  }
+  for (const button of toneButtons) {
+    button.addEventListener("click", () => {
+      const steps = Number(button.dataset.steps);
+      if (steps === toneSteps) return;
+      selectToneSteps(steps);
+      schedule();
+    });
+  }
+  $("reset").addEventListener("click", () => {
+    strength.value = defaultStrength;
+    texture.value = defaultTexture;
+    selectToneSteps(0);
+    showValues();
+    schedule();
+  });
+  function parameters() {return {strength:Number(strength.value)/100, texture:Number(texture.value)/100, toneSteps};}
   function schedule(delay=0) {
     if (!imageName) return;
     revision++; ready=false; updateExport(); clearTimeout(timer);
@@ -339,11 +371,12 @@ input[type=range]::-moz-range-thumb{width:5px;height:21px;border:1px solid #cdcd
   exportButton.addEventListener("click",async()=>{
     if (!ready || loading || exporting) return;
     const job=revision, epoch=imageEpoch, base=imageName.replace(/\.[^./\\]+$/,"") || "照片", label=profiles[profileId].label;
+    const stepSuffix = toneSteps ? "-" + toneSteps + "阶" : "";
     exporting=true;updateExport();notice("正在编码 PNG…","busy");
     try {
       const blob=await new Promise((resolve,reject)=>resultCanvas.toBlob(data=>data ? resolve(data) : reject(new Error("PNG 编码失败。")),"image/png"));
       const link=document.createElement("a"), url=URL.createObjectURL(blob);
-      link.href=url;link.download=base+"-ZATO-"+label+".png";document.body.appendChild(link);link.click();link.remove();
+      link.href=url;link.download=base+"-ZATO-"+label+stepSuffix+".png";document.body.appendChild(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       if (job===revision && epoch===imageEpoch && !loading) notice("PNG 已生成 · "+link.download);
     } catch(e) {notice("导出失败："+e.message,"error");}

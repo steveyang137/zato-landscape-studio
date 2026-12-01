@@ -5,9 +5,36 @@ globalThis.ZatoEngine = (() => {
   const inkTables = new Map();
   const cachedFrames = new WeakMap();
   const limit = (v, min, max) => Math.max(min, Math.min(max, v));
+  const continuousTones = Uint8Array.from({length: 256}, (_, i) => i);
 
   function limits(value, fallback) {
     return Number.isFinite(value) ? limit(value, 0, 1) : fallback;
+  }
+
+  function toneAt(quantiles, fraction) {
+    const q = fraction * 32, lo = Math.min(31, Math.floor(q));
+    return quantiles[lo] + (q - lo) * (quantiles[lo + 1] - quantiles[lo]);
+  }
+
+  function posterizedTones(quantiles, steps) {
+    if (![3, 6, 12].includes(steps)) return continuousTones;
+    const black = quantiles[0], white = toneAt(quantiles, 0.98);
+    const levels = new Uint8Array(steps);
+    for (let i = 0; i < steps; i++) {
+      const position = i / (steps - 1);
+      // Space the inks partly by measured scene exposure. The linear part
+      // keeps separate shadow bands even on plates with a long black tail.
+      const even = black + (white - black) * position;
+      const measured = toneAt(quantiles, 0.98 * position);
+      levels[i] = Math.round(0.45 * even + 0.55 * measured);
+    }
+    const table = new Uint8Array(256);
+    let band = 0;
+    for (let v = 0; v < table.length; v++) {
+      while (band + 1 < steps && 2 * v > levels[band] + levels[band + 1]) band++;
+      table[v] = levels[band];
+    }
+    return table;
   }
 
   // Choose whole measured RGB triplets. Independent per-channel noise would
@@ -122,11 +149,10 @@ globalThis.ZatoEngine = (() => {
     const {width, height, data} = image;
     const {w, h, mapX, mapY, guide, random, rank} = prepareFrame(image);
     const {table, base} = prepareInk(profile);
+    const toneMap = posterizedTones(profile.quantiles, settings.toneSteps);
     const curve = new Float32Array(256);
     for (let v = 0; v < 256; v++) {
-      const q = rank[v] * 32, lo = Math.min(31, Math.floor(q));
-      const lower = profile.quantiles[lo], upper = profile.quantiles[lo + 1];
-      curve[v] = lower + (q - lo) * (upper - lower);
+      curve[v] = toneAt(profile.quantiles, rank[v]);
     }
 
     const grid = new Uint8ClampedArray(w * h * 3);
@@ -138,7 +164,7 @@ globalThis.ZatoEngine = (() => {
         const edge = Math.max(0, (horizontal[x] + vertical - 0.46) / 1.54);
         const value = curve[guide[i]];
         const shade = 1 - 0.12 * edge * edge;
-        const tone = limit(Math.round(value * shade), 0, 255);
+        const tone = toneMap[limit(Math.round(value * shade), 0, 255)];
         const clean = tone * 3, speck = (tone * grainLevels + random[i]) * 3;
         for (let c = 0; c < 3; c++) {
           grid[i * 3 + c] = base[clean + c] + texture * (table[speck + c] - base[clean + c]);
