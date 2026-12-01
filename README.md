@@ -1,5 +1,7 @@
 # Z.A.T.O. 风景显影室
 
+[在线打开显影室](https://steveyang137.github.io/zato-landscape-studio/)。照片的读取、显影和 PNG 导出都在浏览器本地完成。
+
 一个可以离线运行的照片后处理工具。用浏览器打开 [风景显影室](outputs/ZATO-风景显影室.html)，拖入照片，选择预设，调整风格和颗粒强度，再按原尺寸导出 PNG。内置庭院样片由 ImageGen 生成，五种效果均由同一套本地像素算法计算。成品已内嵌所需资源，可以单独复制使用。
 
 ![一张庭院照片的五种显影效果](outputs/风格对照.jpg)
@@ -39,6 +41,8 @@
 ```sh
 python tools/build.py
 ```
+
+构建会同时写出离线成品和 `docs/index.html`。本仓库的 GitHub Pages 从 `main` 分支的 `/docs` 目录发布。
 
 若要用自己的游戏安装重新提取背景并校准预设，可执行以下命令。提取和校准所需的 Python 包列在第一行。
 

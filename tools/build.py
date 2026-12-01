@@ -24,10 +24,10 @@ def main():
         if html.count(marker) != 1:
             raise ValueError(f"Expected one {name} placeholder")
         html = html.replace(marker, value)
-    output = ROOT / "outputs" / "ZATO-风景显影室.html"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(html, encoding="utf-8", newline="\n")
-    print(output)
+    for output in (ROOT / "outputs/ZATO-风景显影室.html", ROOT / "docs/index.html"):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(html, encoding="utf-8", newline="\n")
+        print(output)
 
 
 if __name__ == "__main__":
